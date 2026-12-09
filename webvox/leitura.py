@@ -43,15 +43,21 @@ class ReadingCursor:
             return min(old_index, len(items) - 1)
         return min(matches, key=lambda i: abs(i - old_index))
 
-    def move(self, direction, kinds=None):
+    def move(self, direction, kinds=None, *, quick=None):
         items = self.page["items"]
-        if kinds and "positions" in self.page and (kinds == CONTROLS or len(kinds) == 1):
+        indices = None
+        if quick and "quickPositions" in self.page:
+            indices = self.page["quickPositions"].get(quick, ())
+        elif kinds and "positions" in self.page and (kinds == CONTROLS or len(kinds) == 1):
             indices = self.page["controls"] if kinds == CONTROLS else self.page["positions"].get(next(iter(kinds)), ())
+        if indices is not None:
             target = bisect_right(indices, self.index) if direction > 0 else bisect_left(indices, self.index) - 1
             if not 0 <= target < len(indices):
                 return None
             self.index = indices[target]
             return self.current
+        if quick and kinds is None:
+            return None
         end = len(items) if direction > 0 else -1
         for index in range(self.index + direction, end, direction):
             if kinds is None or items[index]["kind"] in kinds:

@@ -27,7 +27,7 @@ from correio import MailActions, SmtpTransport, mail_exclusions_file
 from driver import Browser, BrowserError, chrome_binary, prepare_chrome_profile
 from exportacao import PageExports
 from favoritos import BookmarkMenu, BookmarkStore, DosvoxBookmarks
-from interface import DvcsUI
+from interface import DvcsUI, navigation_keyboard
 from preferencias import expand_path, proxy_capability, request_language
 from recursos import ResourceActions
 from sessao import ReadingSession
@@ -49,7 +49,8 @@ def event_log(path):
     def trace(event_type, **fields):
         event = {"time": monotonic(), "type": event_type, **fields}
         # O DVCS pode manter o GIL enquanto aguarda uma tecla ou reproduz um aviso nativo.
-        publish = event_type in {"message", "menu_open", "inspect_open"} or fields.get("backend") == "DVCS"
+        publish = (event_type in {"message", "menu_open", "inspect_open", "inspect_feedback", "screen_review_open"}
+                   or fields.get("backend") == "DVCS")
         written = Future() if publish else None
         events.put((event, written))
         if written is not None:
@@ -139,6 +140,7 @@ def main():
         stack.callback(waves.close)
         player = SoundPlayer(library, trace, key_waiting=ui.waiting, native=ui.play_recording,
                              settings=ui.audio, cache_dir=cache, queue=waves, wait_input=ui.wait_input)
+        ui.play_review_beep = player.review_beep
         presentation = Presentation(ui, player, trace, ui.audio)
         catalog = SoundCatalog(ui, player)
         if args.ouvir_sons:
@@ -213,6 +215,7 @@ def main():
                                       catalog, bookmark_menu,
                                       PageExports(browser, ui, presentation, drafts=args.dados / "edicoes"), resources,
                                       mail, search_provider=provider, batch=batch, files=files, media=media)
+        stack.enter_context(navigation_keyboard(lambda: ui.navigation_keys))
         ReadingWindow(ui, commands, presentation, session, batch=batch, files=files,
                       media=media).run(args.pagina or home)
         return 0

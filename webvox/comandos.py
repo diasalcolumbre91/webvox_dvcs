@@ -1,13 +1,14 @@
 """Comandos da janela de leitura e seleção do catálogo de sons."""
 
 from functools import partial
+from itertools import islice
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from apresentacao import MENU_OPTIONS
 from controles import (
-    DEFAULT_SEARCH, address_or_search, awaits_toggle_choice, editable_form_toggle, inline_input, is_address, page_address,
-    reset_button, submit_button,
+    DEFAULT_SEARCH, GOOGLE_HOSTS, address_or_search, awaits_toggle_choice, editable_form_toggle, form_button_action,
+    inline_input, is_address, page_address,
 )
 from leitura import CONTROLS
 from midia import MEDIA_KEYS
@@ -15,14 +16,18 @@ from sessao import location
 from transporte import BROWSER_PROMPTS, BrowserError
 
 
-GOOGLE_HOSTS = {"google.com", "www.google.com", "google.com.br", "www.google.com.br"}
 RECAPTCHA_HOSTS = {"www.google.com", "www.recaptcha.net"}
-GOOGLE_SEARCH_BUTTONS = {"pesquisa google", "google search"}
 ALT_LETTERS = {
     bytes((0, start + offset)): letter
     for start, row in ((0x10, "qwertyuiop"), (0x1E, "asdfghjkl"), (0x2C, "zxcvbnm"))
     for offset, letter in enumerate(row)
 }
+QUICK_POSITION_KEYS = {
+    b"a": ("annotation", "anotação"), b"d": ("landmark", "marco"), b"o": ("embedded", "objeto incorporado"),
+    b"p": ("paragraph", "parágrafo"), b"w": ("spelling", "erro ortográfico"), b"x": ("checkbox", "caixa de seleção"),
+    **{str(level).encode(): (f"heading{level}", f"título de nível {level}") for level in range(1, 7)},
+}
+SHIFTED_DIGITS = dict(zip((b"!", b"@", b"#", b"$", b"%", b"^", b"\xa8"), b"1234566", strict=True))
 
 
 def recaptcha_frame(address):
@@ -80,10 +85,15 @@ class NavigationCommands:
             key.CIMA: (-1, None), key.BAIXO: (1, None), b"\x00\x71": (-1, None), b"\x00\x72": (1, None),
             key.BACKSPACE: (-1, CONTROLS), key.DIREITA: (1, CONTROLS),
         }
+        self.quick_kinds = {
+            b"b": ("button", "botão"), b"c": ("select", "lista de seleção"), b"e": ("edit", "campo de edição"),
+            b"f": ("form", "formulário"), b"g": ("image", "imagem"), b"h": ("heading", "título"),
+        }
         self.page_keys = {
-            key.ESQUERDA: lambda: self.repeat(rapid=self.fast_navigation(key.ESQUERDA)),
+            key.ESQUERDA: lambda: self.presentation.repeat_line(self.cursor.current,
+                                                             rapid=self.fast_navigation(key.ESQUERDA)),
             key.TAB: lambda: self.move(-1 if ui.shift_pressed() else 1, CONTROLS),
-            key.HOME: lambda: self.edge(False), key.END: lambda: self.edge(True),
+            key.HOME: self.inspect_item, key.END: lambda: self.edge(True),
             key.PAGEUP: lambda: self.jump(-1), key.PAGEDOWN: lambda: self.jump(1),
             b"\x00\x77": lambda: self.edge(False), b"\x00\x75": lambda: self.edge(True),
             b"\x00\x84": lambda: self.edge(False), b"\x00\x76": lambda: self.edge(True),
@@ -92,20 +102,17 @@ class NavigationCommands:
             b"\x03": lambda: self.exports.copy_link(self.presentation.last_link),
             b"s": self.submit_or_repeat, b"n": self.leave_unmarked, b" ": self.continuous,
             key.CONTROL_F1: self.continuous,
-            b"f": lambda: self.move(1, {"form"}, "formulário"),
-            b"e": lambda: self.move(1, {"edit"}, "campo de edição"),
-            b"b": lambda: self.move(1, {"button"}, "botão"),
-            b"h": lambda: self.move(1, {"heading"}, "título"),
             b"i": self.inspect_item,
             b"t": self.title, key.F3: self.address, key.CONTROL_F5: lambda: self.find(repeat=True),
             key.CONTROL_F4: self.change_voice,
-            key.CONTROL_F9: self.toggle_text_mode,
+            key.F9: self.review_page, key.CONTROL_F9: self.toggle_text_mode,
             key.F5: self.find, key.F6: lambda: self.ui.write(f"{self.cursor.progress()} por cento lido."),
         }
         if media is not None:
             self.page_keys.update({key: partial(media.request, *action) for key, action in MEDIA_KEYS.items()})
 
     def dispatch(self, key):
+        pressed = key
         if len(key) == 1:
             key = key.lower()
         if self.session.loading_link() and key not in (b"q", b"\x06", b"\x17"):
@@ -125,6 +132,16 @@ class NavigationCommands:
             return action()
         if self.reading and key in ALT_LETTERS:
             return self.access_key(ALT_LETTERS[key])
+        if self.reading:
+            if key in self.quick_kinds:
+                kind, label = self.quick_kinds[key]
+                quick = kind if kind == "heading" else None
+                return self.move(self.quick_direction(pressed, key), {kind}, label, quick=quick)
+            shifted = SHIFTED_DIGITS.get(key)
+            shortcut = bytes((shifted,)) if shifted is not None else key
+            if shortcut in QUICK_POSITION_KEYS:
+                quick, label = QUICK_POSITION_KEYS[shortcut]
+                return self.move(-1 if shifted is not None else self.quick_direction(pressed, key), label=label, quick=quick)
         action = self.page_keys.get(key)
         if key in self.arrows:
             if self.reading:
@@ -143,6 +160,11 @@ class NavigationCommands:
             else:
                 self.presentation.notice("menu_invalid", "Opção inválida. F1 abre a ajuda.", interruptible=True)
         return None
+
+    def quick_direction(self, pressed, key):
+        if self.ui.shift_pressed() or (pressed != key and not self.ui.caps_lock()):
+            return -1
+        return 1
 
     def fast_navigation(self, key):
         return (self.reading and (key in self.arrows or key == self.ui.dvcs.ESQUERDA)
@@ -235,7 +257,7 @@ class NavigationCommands:
             if getattr(self.session.browser, "can_read_frames", True) is False:
                 instruction = "Pressione F11 para abrir a verificação na janela do navegador e Alt+Tab para voltar."
             else:
-                instruction = "Pressione Home e Enter para abrir o quadro reCAPTCHA no Webvox."
+                instruction = "Pressione Ctrl+Page Up e Enter para abrir o quadro reCAPTCHA no Webvox."
             self.ui.write("O Google recebeu a pesquisa e pediu uma verificação. " + instruction)
             return True
         self.presentation.notice("http_error", "Página não foi trazida.", interruptible=True)
@@ -286,15 +308,15 @@ class NavigationCommands:
             if challenge:
                 if item["kind"] != "button" or item.get("htmlId") != "recaptcha-audio-button":
                     continue
-                hint = "Pressione Enter para abrir a verificação por áudio."
             else:
                 if item["kind"] != "toggle":
                     continue
                 hint = ("Pressione Enter para ativar a caixa de verificação. "
-                        "Se for necessário um desafio adicional, use V, Home e Enter.")
+                        "Se for necessário um desafio adicional, use V, Ctrl+Page Up e Enter.")
             self.cursor.index = index
             self.presentation.announce(item)
-            self.ui.write(hint)
+            if not challenge:
+                self.ui.write(hint)
             return None
         return self.resume()
 
@@ -404,22 +426,15 @@ class NavigationCommands:
             if self.ui.confirm("Sair do Webvox? S ou Enter confirma. N ou Escape cancela."):
                 return self.quit()
 
-    def move(self, direction, kinds=None, label=None, continuous=False, rapid=False):
-        target = self.cursor.move(direction, kinds)
+    def move(self, direction, kinds=None, label=None, continuous=False, rapid=False, *, quick=None):
+        target = self.cursor.move(direction, kinds, quick=quick)
         if target:
-            if rapid:
-                self.presentation.announce(target, rapid=True)
-            else:
-                self.presentation.announce(target)
+            self.presentation.announce(target, rapid=rapid)
             if not self.ui.waiting():
                 if direction > 0 and inline_input(target):
                     self.activate()
                     return False
-                if submit_button(target) or self.google_search_button(target):
-                    self.presentation.submit_prompt(recorded=True)
-                    return False
-                if reset_button(target):
-                    self.presentation.reset_prompt(recorded=True)
+                if form_button_action(target, self.cursor.page["url"]):
                     return False
                 if continuous and awaits_toggle_choice(target):
                     return False
@@ -448,13 +463,28 @@ class NavigationCommands:
         self.presentation.announce(self.cursor.jump_paragraphs(direction))
 
     def inspect_item(self):
-        item = self.cursor.current
-        markup = [item.get("htmlTag"), *item["tags"]]
-        tags = dict.fromkeys(tag for tag in markup if tag)
-        self.presentation.notice("inspect_type", "Tipo de controle.")
-        self.ui.write(", ".join(tags) or item["kind"])
         self.presentation.notice("inspect_spell", "Use as setas para soletrar. Escape volta à leitura.")
-        self.ui.inspect_text(item.get("href") or item["text"])
+        key = self.ui.dvcs
+        while True:
+            item = self.cursor.current
+            markup = dict.fromkeys(tag for tag in (item.get("htmlTag"), *item["tags"]) if tag)
+            self.presentation.notice("inspect_type", "Tipo de controle.")
+            self.ui.write(", ".join(markup) or item["kind"])
+            text, destination = item["text"], item.get("href")
+            if destination and destination != text:
+                text = f"{text}. {destination}"
+            exit_key = self.ui.inspect_text(text)
+            if exit_key == key.CIMA:
+                self.cursor.move(-1)
+            elif exit_key == key.BAIXO:
+                self.cursor.move(1)
+            else:
+                return
+
+    def review_page(self):
+        items = islice(self.cursor.page["items"], self.cursor.index, None)
+        self.ui.review_screen(item["text"] for item in items)
+        return self.continuous()
 
     def repeat(self, *, rapid=False):
         self.presentation.announce(self.cursor.current, rapid=rapid)
@@ -467,29 +497,13 @@ class NavigationCommands:
         if not self.ui.waiting():
             self.repeat()
 
-    def google_search_button(self, item):
-        if (item["kind"] != "button" or item.get("disabled") or item["text"].casefold() not in GOOGLE_SEARCH_BUTTONS
-                or not self.cursor.page):
-            return False
-        address = urlsplit(self.cursor.page["url"])
-        return address.hostname in GOOGLE_HOSTS and address.path in {"/", "/search"}
-
     def submit_or_repeat(self):
         item = self.cursor.current
         if editable_form_toggle(item):
             return self.activate(checked=True)
-        submitting = submit_button(item) or self.google_search_button(item)
-        resetting = reset_button(item)
-        if not (submitting or resetting):
-            return self.repeat()
-        if self.session.navigation is not None:
-            self.ui.write("A página ainda está carregando.")
-            return None
-        if resetting:
-            return self.reset_form()
-        result = self.activate(confirmed=True)
-        self.presentation.notice("form_submitting", "Submetendo formulário.", interruptible=True)
-        return result
+        if form_button_action(item, self.cursor.page["url"]):
+            return self.activate()
+        return self.repeat()
 
     def leave_unmarked(self):
         item = self.cursor.current
@@ -519,8 +533,10 @@ class NavigationCommands:
             self.presentation.notice("form_reset", "Formulário recriado.", interruptible=True)
         self.repeat()
 
-    def activate(self, confirmed=False, *, mode=None, checked=None):
-        if checked is not None and self.session.navigation is not None:
+    def activate(self, *, mode=None, checked=None):
+        item = self.cursor.current
+        form_action = form_button_action(item, self.cursor.page["url"])
+        if (checked is not None or form_action) and self.session.navigation is not None:
             self.ui.write("A página ainda está carregando.")
             return None
         if self.cursor.current["kind"] == "title" and self.google_verification():
@@ -531,24 +547,23 @@ class NavigationCommands:
             if self.verification_request is not None:
                 self.ui.write("Aguarde o quadro de verificação carregar.")
             return result
-        if not confirmed and self.google_search_button(self.cursor.current):
-            self.presentation.submit_prompt()
-            return None
+        if form_action == "reset":
+            return self.reset_form()
         self.session.discard_observation()
         before = self.session.save()
-        options = {"confirmed": True} if confirmed else {}
-        if checked is not None:
-            options["checked"] = checked
+        options = {"checked": checked} if checked is not None else {}
         if self.session.worker is not None:
             mode = mode or ("link" if self.cursor.current["kind"] == "link" else "activate")
             result = self.controls.activate(self.cursor.current,
                                             lambda action: self.session.start_navigation(action, mode), **options)
-            if result == "loading":
-                if mode == "link":
-                    self.presentation.notice("loading", "Trazendo página.", interruptible=True)
-                return result
         else:
             result = self.controls.activate(self.cursor.current, **options)
+        if form_action == "submit" and result:
+            self.presentation.notice("form_submitting", "Submetendo formulário.", interruptible=True)
+        if result == "loading":
+            if mode == "link":
+                self.presentation.notice("loading", "Trazendo página.", interruptible=True)
+            return result
         if result and self.session.refresh_after_action(before):
             if before.location != location(self.cursor.page):
                 if mode == "verification":
@@ -580,7 +595,9 @@ class NavigationCommands:
             return self.resume()
 
     def address(self):
-        self.ui.write(self.cursor.page["url"])
+        address = self.cursor.page["url"]
+        self.ui.write(address)
+        self.ui.inspect_text(address)
 
     def title(self):
         self.ui.write(self.cursor.page["items"][0]["text"])
@@ -620,7 +637,8 @@ class NavigationCommands:
 
     def toggle_bell(self):
         self.presentation.bell_links = not self.presentation.bell_links
-        self.ui.write("Sinal de elo ativado." if self.presentation.bell_links else "Sinal de elo desativado.")
+        state = "ativado" if self.presentation.bell_links else "desativado"
+        self.ui.write(f"Sinal de elos e botões {state}.")
 
     @staticmethod
     def continuous():

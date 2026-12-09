@@ -12,9 +12,9 @@ A voz Liane usa a instalação do Dosvox. O DVCS lê o `dosvox.ini` para configu
 
 Tecle **T**, digite um endereço e pressione **Enter**. Também é possível passar a página ao iniciar. Use `--chrome-padrao` para iniciar com ChromeDriver, `--mostrar-chrome` para abrir a janela do Chrome ou `--ocultar-chrome` para executá-lo sem janela.
 
-Abra **Webvox** no menu Iniciar ou **Webvox.exe** na pasta portátil. O executável inicia a Pesquisa Google no WebView2. A conta Google é opcional. Para pesquisar, pressione **Escape**, depois **T**, digite os termos e confirme com **Enter**. Pelo formulário, alcance **Pesquisar** com as setas, confirme o texto com **Enter** e use **S** em **Pesquisa Google**. A voz, o teclado e a leitura são os mesmos do Webvox. **V** recupera a posição anterior. **Enter** abre o quadro incorporado selecionado, e a leitura continua nele. O DVCS lê as confirmações de JavaScript e aceita **S** ou **N**. **F11** mostra a janela do WebView2. Use **Alt+Tab** para voltar à leitura. **O**, no menu, grava a fonte original do documento principal ou do quadro em leitura quando a resposta está disponível. Em um campo de arquivo da página principal ou de um quadro, informe o caminho completo e confirme com **Enter**. Pressione **S** no formulário para enviar. [Documentação do WebView2](https://learn.microsoft.com/pt-br/microsoft-edge/webview2/)
+Abra **Webvox** no menu Iniciar ou **Webvox.exe** na pasta portátil. O executável inicia a Pesquisa Google no WebView2. A conta Google é opcional. Para pesquisar, pressione **Escape**, depois **T**, digite os termos e confirme com **Enter**. Pelo formulário, alcance **Pesquisar** com as setas, confirme o texto com **Enter** e use **Enter** ou **S** no botão **Pesquisa Google**. A voz, o teclado e a leitura são os mesmos do Webvox. **V** recupera a posição anterior. **Enter** abre o quadro incorporado selecionado, e a leitura continua nele. O DVCS lê as confirmações de JavaScript e aceita **S** ou **N**. **F11** mostra a janela do WebView2. Use **Alt+Tab** para voltar à leitura. **O**, no menu, grava a fonte original do documento principal ou do quadro em leitura quando a resposta está disponível. Em um campo de arquivo da página principal ou de um quadro, informe o caminho completo e confirme com **Enter**. Selecione o botão de envio e pressione **Enter** ou **S**. [Documentação do WebView2](https://learn.microsoft.com/pt-br/microsoft-edge/webview2/)
 
-Se o Google pedir verificação, pressione **Home** e **Enter** para abrir o quadro **reCAPTCHA**. O Webvox procura a caixa **Não sou um robô** e a anuncia. Pressione **Enter** para marcá-la. Se o Google abrir uma segunda etapa, use **V**, **Home** e **Enter**. Quando o quadro oferece um botão de áudio, o Webvox posiciona o cursor nele. **F11** abre a janela do navegador se precisar interagir com a página por lá. Depois que o Google liberar os resultados, o Webvox retoma a leitura. [Ajuda da Pesquisa Google](https://support.google.com/websearch/answer/86640?hl=pt-BR) · [Opções de acessibilidade do reCAPTCHA](https://support.google.com/recaptcha/answer/6175971?hl=pt-BR)
+Se o Google pedir verificação, pressione **Ctrl+Page Up** e **Enter** para abrir o quadro **reCAPTCHA**. O Webvox procura a caixa **Não sou um robô** e a anuncia. Pressione **Enter** para marcá-la. Se o Google abrir uma segunda etapa, use **V**, **Ctrl+Page Up** e **Enter**. Quando o quadro oferece um botão de áudio, o Webvox posiciona o cursor nele. **F11** abre a janela do navegador se precisar interagir com a página por lá. Depois que o Google liberar os resultados, o Webvox retoma a leitura. [Ajuda da Pesquisa Google](https://support.google.com/websearch/answer/86640?hl=pt-BR) · [Opções de acessibilidade do reCAPTCHA](https://support.google.com/recaptcha/answer/6175971?hl=pt-BR)
 
 Para preparar um perfil separado no Chrome, execute o primeiro comando, entre na conta na janela do Chrome e feche essa janela. O segundo comando abre o Webvox com o perfil preparado.
 
@@ -46,18 +46,20 @@ Para usar o modo Chrome com o pacote padrão, instale o Chrome e um ChromeDriver
 | Tecla | Ação |
 | --- | --- |
 | Cima ou Baixo | Leia o item anterior ou seguinte. |
-| Esquerda | Repita a linha atual. |
+| Esquerda | Repita a fala da linha atual sem bipes ou outros avisos sonoros. |
 | Shift+Tab ou Backspace | Vá para o elo ou controle anterior. |
 | Direita ou Tab | Vá para o próximo elo ou controle. |
 | Enter | Abra um elo ou quadro, ative um controle ou edite um campo. |
 | Espaço ou Ctrl+F1 | Inicie ou pause a leitura contínua. |
 | S durante a leitura | Marque uma caixa, selecione uma opção, envie ou limpe um formulário no botão correspondente. Nos demais itens, repita a leitura. |
 | N durante a leitura | Desmarque uma caixa de seleção ou deixe a opção exclusiva como está. |
-| F, E, B, H | Vá ao próximo formulário, campo editável, botão ou título. |
+| F, E, B, H | Vá ao próximo formulário, campo editável, botão ou título. Com Shift, volte ao anterior. |
+| 1 a 6 | Vá ao próximo cabeçalho do nível correspondente. Com Shift, volte ao anterior do mesmo nível. |
+| A, C, D, G, O, P, W, X | Vá à próxima anotação, lista de seleção, marco, imagem, mídia ou objeto incorporado, parágrafo, palavra marcada com erro ou caixa de seleção. Com Shift, volte ao anterior. |
 | Alt + letra indicada pelo site | Posicione o cursor no elo marcado pelo site. Enter abre o elo. |
-| Home e End | Vá ao início e ao fim. |
+| Ctrl+Page Up e Ctrl+Page Down | Vá ao início e ao fim da página. End também vai ao fim. |
 | Page Up e Page Down | Recue ou avance em grupos de parágrafos. |
-| I | Detalhe o item atual e soletre seu conteúdo ou endereço. |
+| Home ou I | Detalhe o item atual. Esquerda e Direita soletram, Cima e Baixo percorrem os itens e Escape volta à leitura. |
 | T | No menu, abra um endereço. Durante a leitura, ouça o título. |
 | N e A | No menu, carregue um endereço ou um arquivo local. Tecle L para ler. |
 | S e P | No menu, abra os catálogos de páginas selecionadas ou guarde o endereço preferido. |
@@ -70,19 +72,24 @@ Para usar o modo Chrome com o pacote padrão, instale o Chrome e um ChromeDriver
 | Ctrl+C | Copie o endereço do último elo lido, mesmo depois de avançar para outro item. |
 | K, J e ponto | Reproduza ou pause a mídia, volte 10 segundos ou avance 10 segundos. |
 | +, - e U | Aumente ou diminua o volume em 10 pontos ou alterne o mudo. |
+| Z | Ligue ou desligue a reprodução automática do vídeo atual. No YouTube, alterne a reprodução automática do próximo vídeo quando o player oferecer essa opção. |
 | V e R | Volte à página ou ao quadro anterior ou recarregue a página. |
-| F1, F2, F3, F5, F6 | Ajuda, sinal de elo, endereço, busca por texto e progresso. No menu, F3 permite editar o endereço. |
+| F1, F2, F5 e F6 | Ajuda, sinal de elos e botões, busca por texto e progresso. |
+| F3 | Confira o endereço da página em um campo de leitura. No menu, F3 permite editar o endereço. |
 | Ctrl+F4 | Alterne entre a voz original e a alternativa configurada no Dosvox. |
 | Ctrl+F5 | Procure a próxima ocorrência a partir da posição atual. |
 | F8 e Ctrl+F8 | Ouça a hora e a data. |
 | Escape, L e Q | Volte ao menu, retome a leitura ou encerre o programa. |
 | M | Alterne entre os perfis normal, detalhado, resumido e texto. |
+| F9 | Revise um bloco de texto a partir do item atual. Cima e Baixo percorrem as linhas, Espaço lê a linha atual, Esquerda e Direita soletram. Escape retoma a leitura contínua no próximo item. |
 | Ctrl+F9 | Alterne temporariamente para o modo texto ou retome o perfil anterior. |
 | F12 | Abra o catálogo de WAV. Use setas ou G para localizar um som. Enter reproduz. |
 
-Ao avançar até um campo de texto, senha ou arquivo, o Webvox abre o editor falado do DVCS. Nesses campos, **Enter** confirma e **Escape** cancela. Em uma área de texto, **Enter** abre o editor por linhas. **Cima** e **Baixo** percorrem as linhas, **Enter** avança ou acrescenta uma linha, **F7** remove a linha atual e **Escape** ou **Tab** conclui. Use a janela do navegador para editar uma linha longa demais ou com caracteres fora da página de códigos do DVCS. Ao ouvir o botão de envio ou de limpeza do formulário, tecle **S** para executar a ação. O Webvox anuncia a mensagem da validação se o navegador bloquear o envio por causa de um campo.
+Nos campos de leitura abertos por **F3**, **Home** ou **I**, as setas laterais soletram, **F1** lê a palavra e avança, **Ctrl+Esquerda** e **Ctrl+Direita** saltam por palavras e **Ctrl+F1** lê a linha. **Home** e **End** posicionam no início e no fim do texto. Eles tocam um bipe, assim como uma tentativa de ultrapassar um limite. **Ctrl+K** informa a coluna e **Ctrl+C** copia a linha. **Escape** volta à leitura da página.
 
-Ao limpar o formulário com **S**, o Webvox anuncia a restauração e volta ao início do formulário quando o Chrome confirma a ação.
+Ao avançar até um campo de texto, senha ou arquivo, o Webvox abre o editor falado do DVCS. Nesses campos, **Enter** confirma e **Escape** cancela. Em uma área de texto, **Enter** abre o editor por linhas. **Cima** e **Baixo** percorrem as linhas, **Enter** avança ou acrescenta uma linha, **F7** remove a linha atual e **Escape** ou **Tab** conclui. Use a janela do navegador para editar uma linha longa demais ou com caracteres fora da página de códigos do DVCS. O anúncio dos botões usa “Botão” seguido do rótulo. **Enter** ativa o botão selecionado. Nos botões de envio e limpeza, **S** também funciona. Se o navegador bloquear o envio por causa de um campo, o Webvox anuncia a mensagem de validação.
+
+Ao limpar o formulário com **Enter** ou **S**, o Webvox anuncia a restauração e volta ao início do formulário quando o navegador confirma a ação.
 
 Na leitura contínua, o Webvox espera ao chegar a uma caixa de seleção ou a uma opção exclusiva desmarcada. Use **S** ou **N** para responder, as setas para continuar pelo teclado ou **Espaço** para retomar a leitura contínua.
 
@@ -94,9 +101,11 @@ Depois de acionar um elo com **Enter**, o Webvox toca cliques enquanto o navegad
 
 A leitura começa quando o documento fica pronto. Imagens e scripts assíncronos podem continuar carregando. Se esses recursos alterarem o conteúdo, o Webvox atualiza a leitura e mantém a posição quando o item ainda está disponível.
 
-O perfil **Normal (N)** usa os sons da estrutura e lê o texto dos itens. O **Resumido (R)** lê elos e controles com a voz, sem toques automáticos da página. O **Detalhado (D)** usa as gravações do perfil detalhado, e o **Texto (T)** verbaliza tipos de item, como títulos e botões. Nos quatro perfis a voz lê o rótulo do elo sem prefixo. A configuração por **F4** mostra o perfil ativo e permite gravar a escolha no `dosvox.ini`. `--perfil-sonoro normal` seleciona o perfil só para a execução atual.
+O perfil **Normal (N)** usa os sons da estrutura e lê o texto dos itens. O **Resumido (R)** lê elos e controles com a voz, sem toques automáticos da página. O **Detalhado (D)** usa as gravações do perfil detalhado, e o **Texto (T)** verbaliza tipos de item, como títulos e quadros. Nos quatro perfis a voz lê o rótulo do elo sem prefixo e anuncia “Botão” antes do nome dos botões. A configuração por **F4** mostra o perfil ativo e permite gravar a escolha no `dosvox.ini`. `--perfil-sonoro normal` seleciona o perfil só para a execução atual.
 
-No Normal, o bipe do Dosvox sinaliza cada elo antes da fala do rótulo. O perfil também conserva a gravação configurada em `Webtags.ini`, como `Tchi.wav`. Use **F2** para alternar o bipe durante a sessão ou **F4** para gravar a opção **Sinal nos elos**.
+No Normal, o bipe do Dosvox sinaliza elos e botões comuns. Nos perfis Normal e Detalhado, o toque de formulário antecede o rótulo de um botão de envio. As caixas de seleção têm seu próprio WAV, seguido pelo aviso de marcada ou desmarcada. As instruções gravadas de envio e limpeza ficam na ajuda da leitura, aberta com **F1**. Use **F2** para alternar o bipe durante a sessão ou **F4** para gravar a opção **Sinal nos elos**.
+
+A navegação por letras e níveis segue a convenção do NVDA nas teclas disponíveis. Os comandos já usados pelo Webvox continuam valendo. Por exemplo, **T** lê o título da página e **K** reproduz ou pausa a mídia. [Guia do NVDA sobre navegação rápida](https://download.nvaccess.org/releases/stable/documentation/pt_BR/userGuide.html#SingleLetterNavigation)
 
 Ao repetir as setas no perfil normal, o cursor e os avisos sonoros avançam a cada tecla. A fala do último item começa depois de uma breve pausa nas teclas.
 

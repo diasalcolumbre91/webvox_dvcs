@@ -123,7 +123,7 @@ som/Webvox/WBEXECAT.wav,WEBTRAZ.PAS:1014 mensagem,Executor ativado,,som/Webvox/W
 som/Webvox/Wbfalapt.wav,WEBCONF.PAS:88 formCampoBool,Fala pontuação ? ,WEBCONF.PAS:88 pegaTextoMensagem,,configuração de FALANDOPONTUACAO,Evento ligado e reprodução disponível no catálogo
 som/Webvox/wbfim.wav,webvox.dpr:296 mensagem,Acesso à WEB terminado,,,exit,Evento ligado e reprodução disponível no catálogo
 som/Webvox/Wbfimenv.wav,webMail.pas:255 mensagem,Fim do envio,,,mail_sent,Evento ligado e reprodução disponível no catálogo
-som/Webvox/Wbfimfrm.wav,WEBLEIT.PAS:1190 mensagem,--- Fim do Formulário ---,,,form_end,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbfimfrm.wav,WEBLEIT.PAS:1190 mensagem,--- Fim do Formulário ---,,,Catálogo,Gravação de limite do legado disponível no catálogo
 som/Webvox/Wbfimlei.wav,,"Escolha: S - Sair, V - voltar para pagina anterior","webmsg.pas:183 define o texto em pegaTextoMensagem, sem chamada localizada",,Catálogo,"Pendente: evento ativo não confirmado, reprodução disponível no catálogo"
 som/Webvox/Wbfimpag.wav,WEBLEIT.PAS:1285 mensagem,Fim da pagina,,,page_end,Evento ligado e reprodução disponível no catálogo
 som/Webvox/Wbfimtxt.wav,WEBLEIT.PAS:1862 mensagem,Fui para o fim do texto,,,last,Evento ligado e reprodução disponível no catálogo
@@ -135,7 +135,7 @@ som/Webvox/WBGZIPNO.wav,WEBTRAZ.PAS:474 mensagem,GZIP não está instalado,,,Cat
 som/Webvox/Wbinfarq.wav,WEBTRAZ.PAS:726 mensagem,Informe o nome do arquivo a carregar,,,local_file,Evento ligado e reprodução disponível no catálogo
 som/Webvox/WBINFILE.wav,WEBLEIT.PAS:347 mensagem,"Campo de entrada, informe o nome do arquivo",,,file,Evento ligado e reprodução disponível no catálogo
 som/Webvox/Wbinic.wav,webvox.dpr:75 mensagem | webvox.dpr:524 mensagem,WEBVOX - NCE/UFRJ - v.,webvox.dpr:68 pegaTextoMensagem,,start,Evento ligado e reprodução disponível no catálogo
-som/Webvox/Wbinifrm.wav,WEBLEIT.PAS:1182 mensagem,--- Início do Formulário ---,,,form_start,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbinifrm.wav,WEBLEIT.PAS:1182 mensagem,--- Início do Formulário ---,,,Catálogo,Gravação de limite do legado disponível no catálogo
 som/Webvox/Wbinitxt.wav,WEBLEIT.PAS:1787 mensagem | WEBLEIT.PAS:1799 mensagem | WEBLEIT.PAS:1856 mensagem,Voltei ao início do texto,,,first,Evento ligado e reprodução disponível no catálogo
 som/Webvox/Wbinpass.wav,WEBLEIT.PAS:389 mensagem,"Campo de senha, pode digitar",,,password,Evento ligado e reprodução disponível no catálogo
 som/Webvox/Wbinrset.wav,WEBLEIT.PAS:284 mensagem,"Botão para limpar formulario, aperte S para limpar",,,reset,Evento ligado e reprodução disponível no catálogo
@@ -227,7 +227,7 @@ som/Webvox/WBWEBVOX.wav,webvox.dpr:80 mensagem,WEBVOX,,,Catálogo,"Evento legado
 som/Webvox/Wmsubmet.wav,WEBLEIT.PAS:510 mensagem,Submetendo formulário,,,form_submitting,Evento ligado e reprodução disponível no catálogo
 som/Webvox/Wvajun1.wav,WEBLEIT.PAS:1308 mensagem,Os comandos são:,,,ajuda de leitura,Evento ligado e reprodução disponível no catálogo
 som/Webvox/Wvajun10.wav,WEBLEIT.PAS:1323 mensagem,CTL PGDN      início e fim da página,,,help_control_page_down,Evento ligado e reprodução disponível no catálogo
-som/Webvox/Wvajun11.wav,WEBLEIT.PAS:1324 mensagem,HOME          detalha cláusula de HTML,,,Catálogo,"Evento legado identificado, reprodução disponível no catálogo"
+som/Webvox/Wvajun11.wav,WEBLEIT.PAS:1324 mensagem,HOME          detalha cláusula de HTML,,,help_inspect,Evento ligado e reprodução disponível no catálogo
 som/Webvox/Wvajun12.wav,WEBLEIT.PAS:1325 mensagem,F3            Le nome da página atual,,,help_address,Evento ligado e reprodução disponível no catálogo
 som/Webvox/Wvajun13.wav,WEBLEIT.PAS:1326 mensagem,F4            Configura,,,help_settings,Evento ligado e reprodução disponível no catálogo
 som/Webvox/Wvajun14.wav,WEBLEIT.PAS:1327 mensagem,F5            Busca texto (control F5 busca de novo),,,help_find,Evento ligado e reprodução disponível no catálogo

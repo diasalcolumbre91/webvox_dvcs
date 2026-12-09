@@ -1,16 +1,94 @@
 """Operações de teclado, texto e síntese disponibilizadas pelo DVCS."""
 
+from bisect import bisect_left
+from contextlib import contextmanager
+from ctypes import wintypes
 from dataclasses import replace
+from itertools import islice
 from pathlib import Path
 import ctypes
+import re
 import sys
 import time
+from textwrap import TextWrapper
 
+from exportacao import copy_to_clipboard
 from preferencias import FILE_FIELDS, normalize_http_language, proxy_endpoint
 from voz import AUDIO_FIELDS, CONFIG_RECORDINGS, SOUND_MODES, AudioSettings, LIANE_API, SpeechSettings, ini_enabled, initialize_speech
 
 
 PAGE_DISPLAY_LIMIT = 240
+REVIEW_WORD = re.compile(r"[^\W\d_]+|-?\d+|[^\s]")
+REVIEW_CONSONANTS = frozenset("BCDFGHJKLMNPQRSTVXZ")
+REVIEW_WORD_DIRECTIONS = {b"\x00s": -1, b"\x00t": 1}
+REVIEW_VERTICAL_KEYS = {b"\x00q": b"\x00H", b"\x00r": b"\x00P"}
+SHIFTED_HEADING_CHARS = b"!@#$%^"
+
+
+def translate_heading_key(message, key_state):
+    if (message.message == 0x0100 and 0x31 <= message.wParam <= 0x36 and key_state(0x10) < 0
+            and key_state(0x11) >= 0 and key_state(0x12) >= 0):
+        # Antes de TranslateMessage, para Shift+6 funcionar também com a tecla morta do ABNT.
+        message.message = 0x0102
+        message.wParam = SHIFTED_HEADING_CHARS[message.wParam - 0x31]
+
+
+@contextmanager
+def navigation_keyboard(enabled):
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    callback_type = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+    user.SetWindowsHookExW.argtypes = (ctypes.c_int, callback_type, wintypes.HINSTANCE, wintypes.DWORD)
+    user.SetWindowsHookExW.restype = wintypes.HANDLE
+    user.CallNextHookEx.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+    user.CallNextHookEx.restype = ctypes.c_ssize_t
+    user.UnhookWindowsHookEx.argtypes = (wintypes.HANDLE,)
+    user.GetKeyState.argtypes = (ctypes.c_int,)
+    user.GetKeyState.restype = ctypes.c_short
+
+    @callback_type
+    def translate(code, removed, address):
+        if code >= 0 and removed == 1 and address and enabled():
+            translate_heading_key(wintypes.MSG.from_address(address), user.GetKeyState)
+        return user.CallNextHookEx(None, code, removed, address)
+
+    hook = user.SetWindowsHookExW(3, translate, None, ctypes.windll.kernel32.GetCurrentThreadId())
+    try:
+        yield
+    finally:
+        if hook:
+            user.UnhookWindowsHookEx(hook)
+
+
+class ReviewLine:
+    """Posição para leitura de uma linha, seguindo falaPalavra e os saltos do DVTradutor."""
+
+    def __init__(self, text):
+        self.text = " ".join(text.replace("\x00", "").splitlines()).expandtabs(1).rstrip()
+        self.position = 0
+        self.word_starts = [word.start() for word in REVIEW_WORD.finditer(self.text)]
+
+    def character(self, direction):
+        index = self.position + min(0, direction)
+        if 0 <= index < len(self.text):
+            self.position += direction
+            return self.text[index]
+        return None
+
+    def word(self):
+        word = REVIEW_WORD.search(self.text, self.position)
+        if word is not None:
+            self.position = word.end()
+            return word.group()
+        return None
+
+    def skip_word(self, direction):
+        if direction < 0:
+            index = bisect_left(self.word_starts, self.position) - 1
+            self.position = self.word_starts[index] if index >= 0 else 0
+        else:
+            word = REVIEW_WORD.match(self.text, self.position)
+            following = REVIEW_WORD.search(self.text, word.end() if word else self.position)
+            self.position = following.start() if following else len(self.text)
 
 
 class DvcsUI:
@@ -26,6 +104,8 @@ class DvcsUI:
         self.voice_requested = False
         self.navigation_text = None
         self.page_voice = None
+        self.play_review_beep = self.dvcs.sintBip
+        self.navigation_keys = False
 
     def __enter__(self):
         # A pasta vazia permite a sintSom receber os caminhos absolutos do catálogo.
@@ -244,6 +324,9 @@ class DvcsUI:
     def shift_pressed(self):
         return bool(ctypes.windll.user32.GetKeyState(0x10) & 0x8000)
 
+    def caps_lock(self):
+        return bool(ctypes.windll.user32.GetKeyState(0x14) & 1)
+
     def edit(self, prompt, initial="", down=None, navigate=False):
         self.dvcs.clrScr()
         self.write(prompt)
@@ -304,10 +387,88 @@ class DvcsUI:
         self.dvcs.sintSoletra(text)
 
     def inspect_text(self, text):
+        line = ReviewLine(text)
+        columns, rows = self.dvcs.screenSize()
+        width = min(columns - 1, 254)
+        row = min(5, rows)
+        start = 0
         self.trace("inspect_open")
-        _, key = self.dvcs.sintEdita(text.replace("\x00", "")[:254], 1, 5, 255, False)
-        self.dvcs.writeln("")
-        self.trace("inspect_close", key=key.hex())
+        while True:
+            position = line.position
+            start = min(position, max(start, position - width + 1))
+            self.dvcs.goToXY(1, row)
+            self.dvcs.clrEol()
+            self.dvcs.write(line.text[start:start + width])
+            self.dvcs.goToXY(position - start + 1, row)
+            key = self.key()
+            self.stop_speech()
+            exit_key = REVIEW_VERTICAL_KEYS.get(key, key)
+            if exit_key in (self.dvcs.ESC, self.dvcs.ENTER, self.dvcs.TAB, self.dvcs.CIMA, self.dvcs.BAIXO):
+                self.dvcs.goToXY(1, min(row + 1, rows))
+                self.trace("inspect_close", key=key.hex())
+                return exit_key
+            self.review_line_key(line, key)
+
+    def review_line_key(self, line, key):
+        dvcs = self.dvcs
+        if key in (dvcs.ESQUERDA, dvcs.DIREITA, dvcs.BACKSPACE):
+            direction = 1 if key == dvcs.DIREITA else -1
+            character = line.character(direction)
+            if character is None:
+                self.review_boundary(line)
+            elif key != dvcs.BACKSPACE:
+                self.spell(character)
+                self.trace("inspect_feedback", action="character", position=line.position)
+        elif key in (dvcs.HOME, dvcs.END, b"\x00w", b"\x00u"):
+            line.position = 0 if key in (dvcs.HOME, b"\x00w") else len(line.text)
+            self.review_boundary(line)
+        elif key == dvcs.F1:
+            word = line.word()
+            if word is None:
+                self.review_boundary(line)
+            else:
+                if (len(word) == 1 and not word.isdecimal()) or set(word.upper()) <= REVIEW_CONSONANTS:
+                    self.spell(word)
+                else:
+                    self.speak_native(word)
+                self.trace("inspect_feedback", action="word", position=line.position)
+        elif key in REVIEW_WORD_DIRECTIONS:
+            line.skip_word(REVIEW_WORD_DIRECTIONS[key])
+            if line.position in (0, len(line.text)):
+                self.review_boundary(line)
+            else:
+                dvcs.sintClek()
+                self.trace("inspect_feedback", action="word_move", position=line.position)
+        elif key == dvcs.CONTROL_F1:
+            self.speak_native(line.text)
+            self.trace("inspect_feedback", action="line", position=line.position)
+        elif key == b"\x0b":
+            self.speak_native(str(line.position + 1))
+        elif key in (b"\x03", b"\x00\xff"):
+            try:
+                copy_to_clipboard(line.text)
+                dvcs.sintClek()
+            except OSError:
+                self.write("Não foi possível copiar o texto.")
+
+    def review_boundary(self, line):
+        self.play_review_beep()
+        self.trace("inspect_feedback", action="boundary", position=line.position)
+
+    def review_screen(self, items):
+        columns, rows = self.dvcs.screenSize()
+        wrapper = TextWrapper(width=min(columns - 1, 254))
+        lines = (line for item in items for line in wrapper.wrap(item.replace("\x00", "")))
+        self.dvcs.clrScr()
+        count = 0
+        for count, line in enumerate(islice(lines, rows), start=1):
+            self.dvcs.goToXY(1, count)
+            self.dvcs.write(line)
+        self.dvcs.goToXY(1, 1)
+        self.trace("screen_review_open", lines=count)
+        self.dvcs.leitorDeTela()
+        self.dvcs.clrScr()
+        self.trace("screen_review_close")
 
     def popup(self, label, options):
         self.trace("menu_open", label=label)

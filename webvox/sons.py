@@ -31,7 +31,7 @@ NOTICE = {
     "on": "WBLIGADO", "off": "WBDESLIG", "submit": "WBINSUBM", "reset": "WBINRSET",
     "form_submitting": "WMSUBMET",
     "form_reset": "WBRESTAD", "voice_original": "WBLEORIG", "voice_alternative": "WBLEALT",
-    "form_start": "WBINIFRM", "form_end": "WBFIMFRM", "frames": "WBFRAMES",
+    "frames": "WBFRAMES",
     "file": "WBINFILE", "select": "WBSELSET", "multi_select": "WBSEMULT",
     "option_on": "WBMARK", "option_off": "WBDMARK", "find_prompt": "WBQUALTX",
     "find_missing": "WBNAOACH", "edit_address": "WBEDIT", "confirm_exit": "WBCNFFIM",
@@ -70,7 +70,7 @@ NOTICE = {
     "catalog_help_edit": "WBOPCA2", "catalog_help_count": "WBOPCAT3",
     "catalog_help_open": "WBOPCAT8", "catalog_help_arrows": "WBOPCAT9",
     "help_tab": "WVAJUN6", "help_backspace": "WVAJUN7",
-    "help_paragraphs": "WVAJUN8", "inspect_type": "WBTIPO", "inspect_spell": "WBSOLET",
+    "help_paragraphs": "WVAJUN8", "help_inspect": "WVAJUN11", "inspect_type": "WBTIPO", "inspect_spell": "WBSOLET",
     "help_control_page_up": "WVAJUN9", "help_control_page_down": "WVAJUN10",
     "help_address": "WVAJUN12", "help_settings": "WVAJUN13", "help_find": "WVAJUN14",
     "help_progress": "WVAJUN15", "help_leave_reading": "WVAJUN19",
@@ -281,10 +281,12 @@ class SoundPlayer:
         path = self.library.notices.get(NOTICE.get(event, event))
         return bool(path) and self.play(path, event, interruptible)
 
-    def tags(self, tags, *, sequential=False, link_beep=False):
+    def tags(self, tags, *, sequential=False, link_beep=False, button_beep=False):
         matches = [(tag, path) for tag in tags for path in self.library.profiles[self.mode].get(tag, ())]
-        if link_beep and self.queue and not matches:
-            self._start_async(self.beep_samples, "link_beep", link_beep=True)
+        cue = "button_beep" if button_beep else "link_beep" if link_beep else None
+        cue_details = {cue: True} if cue else {}
+        if cue and self.queue and not matches:
+            self._start_async(self.beep_samples, cue, **cue_details)
             return set()
         if self.mode == "normal" and self.queue and len(matches) == 1 and not sequential:
             tag, path = matches[0]
@@ -294,23 +296,22 @@ class SoundPlayer:
                 self.cancel_async()
                 self.trace("audio_error", file=self.library.relative(path), event=f"tag:normal:{tag}", error=str(error))
                 matches = []
-                if not link_beep:
+                if not cue:
                     return set()
             else:
-                if not link_beep:
+                if not cue:
                     self._start_async(data, f"tag:normal:{tag}", file=self.library.relative(path))
                     return {tag}
                 try:
-                    cue = self._link_cue(path)
+                    samples = self._link_cue(path)
                 except wave.Error:
                     pass
                 else:
-                    self._start_async(cue, f"tag:normal:{tag}",
-                                      file=self.library.relative(path), link_beep=True)
+                    self._start_async(samples, f"tag:normal:{tag}", file=self.library.relative(path), **cue_details)
                     return {tag}
         self.cancel_async()
-        if link_beep and self.queue:
-            if self._play_samples(self.beep_samples, len(LINK_BEEP) / LINK_BEEP_RATE, "link_beep", link_beep=True):
+        if cue and self.queue:
+            if self._play_samples(self.beep_samples, len(LINK_BEEP) / LINK_BEEP_RATE, cue, **cue_details):
                 return set()
         played = set()
         for tag, path in matches:
@@ -327,6 +328,9 @@ class SoundPlayer:
     def loading_click(self):
         if self.settings.loading_click and self.click_samples is not None:
             self._start_async(self.click_samples, "loading_click")
+
+    def review_beep(self):
+        self._start_async(self.beep_samples, "review_boundary")
 
     def copy_confirmation(self):
         if self.copy_samples is not None:

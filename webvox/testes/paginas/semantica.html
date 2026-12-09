@@ -8,6 +8,7 @@
   .omitido { content-visibility: hidden; }
 </style>
 <main>
+  <h1>Título principal</h1>
   Texto dentro de <span>uma linha</span>.
   <div inert>Oculto inerte</div>
   <div aria-hidden="true">Oculto do leitor</div>
@@ -15,7 +16,12 @@
   <div class="invisivel">Oculto por visibilidade <strong>Exceção visível</strong></div>
   <h2>Cabeçalho com <a href="#fim" accesskey="A h"><img alt="Elo com imagem"></a></h2>
   <h2>Cabeçalho com <span role="link" tabindex="0">Elo ARIA no título</span></h2>
-  <p role="heading">Título com papel ARIA</p>
+  <p role="heading" aria-level="4">Título com papel ARIA</p>
+  <h6>Título profundo</h6>
+  <nav aria-label="Índice"><p>Índice do ensaio</p></nav>
+  <ins>Anotação incluída</ins>
+  <p aria-invalid="spelling">Erro marcado</p>
+  <video controls aria-label="Vídeo incorporado"></video>
   <div role="link" tabindex="0" aria-label="Elo ARIA"></div>
   <div role="link" tabindex="0"></div>
   <img id="foto" aria-label="Fotografia">
@@ -34,6 +40,7 @@
     <textarea aria-label="Biografia"></textarea>
     <textarea role="combobox" name="q" aria-label="Pesquisar"></textarea>
     <input type="radio" name="frequencia" aria-label="Diária" checked>
+    <input type="checkbox" aria-label="Aceitar aviso">
     <input type="password" placeholder="Código secreto" value="NUNCA_NA_LEITURA">
     <input type="file" name="anexo">
     <input type="submit" value="Enviar alternativa">

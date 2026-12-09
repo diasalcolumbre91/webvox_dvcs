@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from desktop_gui import DesktopProcess, direct_children, isolated_desktop
 from validar_executavel import install
 from validar_teclado import ROOT, Trace
-from windows_gui import press, press_timed, type_text, wait_for, windows
+from windows_gui import go_to_page_start, press, press_timed, type_text, wait_for, windows
 
 
 SITES = {
@@ -26,9 +26,15 @@ def inspect_site(desktop, executable, address, title, directory, exercise=None, 
     host = urlsplit(address).hostname
     edition = "-instalado" if installed else ""
     if exercise is test_youtube_link:
-        log_name = f"youtube-webview2{edition}.jsonl"
+        engine = "webview2" if webview2 else "chrome"
+        log_name = f"youtube-{engine}{edition}.jsonl"
+    elif exercise in (test_web_video, test_web_checkbox):
+        scenario = "video" if exercise is test_web_video else "checkbox"
+        log_name = f"w3schools-{scenario}{edition}.jsonl"
     elif webview2 and host == "www.google.com":
         scenario = "-menu" if exercise is test_google_from_address_prompt else ""
+        if exercise is test_web_buttons:
+            scenario = "-atalhos"
         log_name = f"google-webview2{scenario}{edition}.jsonl"
     else:
         engine = "-webview2" if webview2 else ""
@@ -37,7 +43,7 @@ def inspect_site(desktop, executable, address, title, directory, exercise=None, 
     log.unlink(missing_ok=True)
     command = [executable, "--dados", directory, "--registro", log, "--perfil-sonoro", "normal", "--sem-importar-dosvox"]
     if not webview2:
-        command.append("--chrome-padrao")
+        command.append("--ocultar-chrome" if exercise is test_youtube_link else "--chrome-padrao")
     command.append(address)
     child = DesktopProcess(desktop, command, directory)
     try:
@@ -72,19 +78,19 @@ def inspect_site(desktop, executable, address, title, directory, exercise=None, 
         child.close()
 
 
-def home(hwnd, trace, title):
-    press(hwnd, 0x24)
-    trace.expect(type="key", key=("0047", "0077", "0084"))
+def start_of_page(hwnd, trace, title):
+    go_to_page_start(hwnd)
+    trace.expect(type="key", key="0084")
     trace.expect(type="reading", text=title)
 
 
 def test_youtube_link(hwnd, trace, title):
-    home(hwnd, trace, title)
+    start_of_page(hwnd, trace, title)
     press(hwnd, 0x27)
     trace.expect(type="reading", text="Abrir vídeo no YouTube")
     press(hwnd, 0x0D)
     loaded = trace.expect(type="reading", kind="title", text=lambda value: "youtube" in value.casefold())
-    print(f"Enter abriu {loaded['text']} no WebView2.", flush=True)
+    print(f"Enter abriu {loaded['text']}.", flush=True)
     if "me at the zoo" not in loaded["text"].casefold():
         return False
     type_text(hwnd, "k")
@@ -102,14 +108,79 @@ def test_youtube_link(hwnd, trace, title):
         trace.expect(type="message", text=lambda value: value.startswith("Posição "))
         type_text(hwnd, "-")
         trace.expect(type="message", text=lambda value: value.startswith("Volume "))
+        type_text(hwnd, "+")
+        trace.expect(type="message", text=lambda value: value.startswith("Volume "))
         type_text(hwnd, "u")
         muted = trace.expect(type="message", text=("Som desligado.", "Som ligado."))["text"]
         type_text(hwnd, "u")
         trace.expect(type="message", text="Som ligado." if muted == "Som desligado." else "Som desligado.")
         print("Os saltos, o volume e o mudo responderam no vídeo.", flush=True)
+        type_text(hwnd, "z")
+        changed = trace.expect(type="message", text=lambda value: value.startswith(("Reprodução automática", "O player não informou")))["text"]
+        if changed.endswith("ligada."):
+            type_text(hwnd, "z")
+            expected = "Reprodução automática ligada." if changed.endswith("desligada.") else "Reprodução automática desligada."
+            trace.expect(type="message", text=expected)
+        else:
+            print(changed, flush=True)
+            return False
     type_text(hwnd, "v")
     trace.expect(type="reading", text="Abrir vídeo no YouTube")
     return result in ("Reproduzindo.", "Reprodução pausada.")
+
+
+def test_web_headings(hwnd, trace, title):
+    start_of_page(hwnd, trace, title)
+    first = read_at(hwnd, trace, "2")
+    next_heading = read_at(hwnd, trace, "2")
+    assert first["item"] != next_heading["item"]
+    assert read_at(hwnd, trace, "@")["item"] == first["item"]
+    assert read_at(hwnd, trace, "h")["item"] != first["item"]
+    assert read_at(hwnd, trace, "H")["item"] == first["item"]
+    print(f"2 e Shift+2 percorreram {first['text']} e {next_heading['text']}. H e Shift+H preservaram a ordem.", flush=True)
+
+
+def read_at(hwnd, trace, key):
+    type_text(hwnd, key)
+    trace.expect(type="key", key=key.encode().hex())
+    return trace.expect(type="reading")
+
+
+def test_web_buttons(hwnd, trace, title):
+    start_of_page(hwnd, trace, title)
+    first_button = read_at(hwnd, trace, "b")
+    next_button = read_at(hwnd, trace, "b")
+    assert first_button["kind"] == next_button["kind"] == "button" and next_button["item"] != first_button["item"]
+    assert read_at(hwnd, trace, "B")["item"] == first_button["item"]
+    trace.expect(type="message", text=f"Botão {first_button['text'].rstrip('.')}.")
+    print(f"B e Shift+B percorreram {first_button['text']} e {next_button['text']}.", flush=True)
+
+
+def test_web_video(hwnd, trace, title):
+    start_of_page(hwnd, trace, title)
+    player = read_at(hwnd, trace, "o")
+    assert player["kind"] == "media"
+    for key, first, second in (("z", "Reprodução automática ligada.", "Reprodução automática desligada."),
+                               ("k", "Reproduzindo.", "Reprodução pausada.")):
+        type_text(hwnd, key)
+        status = trace.expect(type="message", text=(first, second))["text"]
+        type_text(hwnd, key)
+        trace.expect(type="message", text=second if status == first else first)
+    for key in ("-", "+"):
+        type_text(hwnd, key)
+        trace.expect(type="message", text=lambda value: value.startswith("Volume "))
+    print("O, Z, K e os dois ajustes de volume responderam no vídeo HTML público.", flush=True)
+
+
+def test_web_checkbox(hwnd, trace, title):
+    start_of_page(hwnd, trace, title)
+    checkbox = read_at(hwnd, trace, "x")
+    assert checkbox["kind"] == "toggle"
+    trace.expect(type="audio", event="checkbox", file="som/Webvox/Wbchkbox.wav")
+    for key, event in (("s", "on"), ("n", "off")):
+        assert read_at(hwnd, trace, key)["item"] == checkbox["item"]
+        trace.expect(type="audio", event=event)
+    print(f"X encontrou {checkbox['text']}. S marcou e N desmarcou com os avisos do Dosvox.", flush=True)
 
 
 def test_dynamic_uol(hwnd, trace, title):
@@ -122,7 +193,7 @@ def test_dynamic_uol(hwnd, trace, title):
     expected_beeps = 0
     for key, received in ((0x28, ("0050", "0072")), (0x27, ("004d",)),
                           (0x28, ("0050", "0072")), (0x27, ("004d",))):
-        home(hwnd, trace, title)
+        start_of_page(hwnd, trace, title)
         pressed = []
         for _ in range(12):
             if pressed:
@@ -154,7 +225,7 @@ def test_dynamic_uol(hwnd, trace, title):
     print(f"Atualizações adiadas enquanto as setas estavam em uso: {deferred}.", flush=True)
     beeps = report_uol_sound(events, readings)
 
-    home(hwnd, trace, title)
+    start_of_page(hwnd, trace, title)
     press(hwnd, 0x74)
     trace.expect(type="message", text="Procurar texto na representação da página.")
     type_text(hwnd, "Últimas notícias\r")
@@ -219,7 +290,7 @@ def report_device_times(label, events, attempts):
 
 
 def test_google_search(hwnd, trace, title, *, webview2=False, strict_latency=False):
-    home(hwnd, trace, title)
+    start_of_page(hwnd, trace, title)
     for _ in range(18):
         press(hwnd, 0x27)
         trace.expect(type="key", key="004d")
@@ -256,7 +327,7 @@ def test_google_search(hwnd, trace, title, *, webview2=False, strict_latency=Fal
     if outcome == "verificacao":
         if webview2:
             return False
-        press(hwnd, 0x24)
+        go_to_page_start(hwnd)
         trace.expect(type="reading", kind="title")
         press(hwnd, 0x0D)
         label = trace.expect(type="reading", kind="toggle", text=("Não sou um robô", "I'm not a robot"))["text"]
@@ -332,7 +403,7 @@ def test_live_google_navigation(hwnd, trace):
 def open_ufrj_result(hwnd, trace, title):
     missing = "Texto não encontrado a partir desta posição."
     for label in ("Projeto DOSVOX", "Encontro Dosvox", "Programas acessórios ao Dosvox", "Todos os Programas - Dosvox"):
-        home(hwnd, trace, title)
+        start_of_page(hwnd, trace, title)
         press(hwnd, 0x74)
         trace.expect(type="message", text="Procurar texto na representação da página.")
         type_text(hwnd, label + "\r")
@@ -366,6 +437,9 @@ def open_ufrj_result(hwnd, trace, title):
     press(hwnd, 0x72)
     trace.expect(type="message", text=lambda text: text.startswith(("https://intervox.nce.ufrj.br/",
                                                                   "http://intervox.nce.ufrj.br/")))
+    trace.expect(type="inspect_open")
+    type_text(hwnd, "\x1b")
+    trace.expect(type="inspect_close", key="1b")
     type_text(hwnd, "v")
     trace.expect(type="reading", text=chosen["text"])
     print(f"O teclado abriu {arrived['selected']} na UFRJ e V voltou ao mesmo elo do Google.", flush=True)
@@ -373,7 +447,7 @@ def open_ufrj_result(hwnd, trace, title):
 
 def test_search_result(hwnd, trace, title, label):
     origin = next(event["document"] for event in reversed(trace.events()) if event["type"] == "snapshot")
-    home(hwnd, trace, title)
+    start_of_page(hwnd, trace, title)
     press(hwnd, 0x74)
     trace.expect(type="message", text="Procurar texto na representação da página.")
     type_text(hwnd, label + "\r")
@@ -403,12 +477,21 @@ def main():
     sites.add_argument("--google-pelo-menu", action="store_true", help="pesquisar com T no modo Google")
     sites.add_argument("--buscadores", action="store_true", help="abrir resultados reais no DuckDuckGo e no Startpage")
     sites.add_argument("--youtube-webview2", action="store_true", help="abrir um elo de vídeo e testar K no WebView2")
+    sites.add_argument("--youtube-chrome", action="store_true", help="abrir um elo de vídeo e testar a mídia no Chrome")
+    sites.add_argument("--atalhos-web", action="store_true", help="testar H e os níveis de título na Wikipédia")
+    sites.add_argument("--controles-web", action="store_true", help="testar vídeo HTML e caixa de seleção em páginas públicas")
     options = parser.parse_args()
     if options.exigir_latencia_google and not options.google_webview2:
         parser.error("--exigir-latencia-google requer --google-webview2.")
     results = []
     scenarios = [(address, title, None) for address, title in SITES.items()]
-    if options.uol_dinamico or options.uol_webview2:
+    if options.atalhos_web:
+        scenarios = [("https://pt.wikipedia.org/wiki/Acessibilidade", "Acessibilidade", test_web_headings),
+                     ("https://www.google.com/", "Google", test_web_buttons)]
+    elif options.controles_web:
+        scenarios = [("https://www.w3schools.com/html/html5_video.asp", "HTML Video", test_web_video),
+                     ("https://www.w3schools.com/html/html_form_input_types.asp", "HTML Input Types", test_web_checkbox)]
+    elif options.uol_dinamico or options.uol_webview2:
         scenarios = [("https://noticias.uol.com.br/", "Notícias", test_dynamic_uol)]
     elif options.google_webview2:
         scenarios = [("https://www.google.com/", "Google",
@@ -426,7 +509,7 @@ def main():
         ]
     with TemporaryDirectory(dir=ROOT / "pesquisa", ignore_cleanup_errors=True) as folder:
         directory = Path(folder)
-        if options.youtube_webview2:
+        if options.youtube_webview2 or options.youtube_chrome:
             fixture = directory / "elo-de-video.html"
             fixture.write_text(
                 '<title>Índice de vídeos</title><a href="https://www.youtube.com/watch?v=jNQXAC9IVRw">Abrir vídeo no YouTube</a>'
@@ -437,8 +520,8 @@ def main():
         with distribution as package:
             for address, title, exercise in scenarios:
                 with isolated_desktop() as desktop:
-                    webview2 = (options.uol_webview2 or options.google_webview2 or options.google_pelo_menu
-                                or options.youtube_webview2)
+                    webview2 = (options.uol_webview2 or options.google_webview2 or options.google_pelo_menu or options.controles_web
+                                or options.youtube_webview2 or exercise is test_web_buttons)
                     results.append(inspect_site(desktop, package / "Webvox.exe", address, title, directory, exercise,
                                                 webview2=webview2, installed=bool(options.instalador)))
     return 0 if all(results) else 1

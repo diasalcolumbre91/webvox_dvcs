@@ -42,7 +42,7 @@ from driver import Browser, ELEMENT_KEY, chrome_binary, prepare_chrome_profile
 from exportacao import PageExports, copy_to_clipboard, write_page
 from favoritos import BookmarkMenu, BookmarkStore, DosvoxBookmarks, legacy_bookmarks
 from ftp_fixture import DIRECTORY, FILE, ftp_server
-from interface import DvcsUI, PAGE_DISPLAY_LIMIT
+from interface import DvcsUI, PAGE_DISPLAY_LIMIT, translate_heading_key
 from liane import FRAGMENT_LENGTH, LianePageSpeech, LianeRenderer, serve, speech_fragments, voice_parameters
 from janela import ReadingWindow, SoundCatalog
 from leitura import ReadingCursor
@@ -71,7 +71,7 @@ KEYS = SimpleNamespace(
     CIMA=b"\x00H", BAIXO=b"\x00P", ESQUERDA=b"\x00K", DIREITA=b"\x00M", TAB=b"\t", BACKSPACE=b"\x08",
     HOME=b"\x00G", END=b"\x00O", PAGEUP=b"\x00I", PAGEDOWN=b"\x00Q", ENTER=b"\r", ESC=b"\x1b",
     F1=b"\x00;", F2=b"\x00<", F3=b"\x00=", F4=b"\x00>", F5=b"\x00?", F6=b"\x00@", F12=b"\x00F",
-    F7=b"\x00A", F8=b"\x00B", F11=b"\x00E", CONTROL_F1=b"\x00^", CONTROL_F4=b"\x00a", CONTROL_F5=b"\x00b",
+    F7=b"\x00A", F8=b"\x00B", F9=b"\x00C", F11=b"\x00E", CONTROL_F1=b"\x00^", CONTROL_F4=b"\x00a", CONTROL_F5=b"\x00b",
     CONTROL_F8=b"\x00e", CONTROL_F9=b"\x00f",
     sintBip=Mock(), falaHora=Mock(), falaDia=Mock(), sintAmbiente=Mock(return_value=""),
 )
@@ -82,6 +82,7 @@ class NavigationTests(unittest.TestCase):
         self.browser = Mock()
         self.ui = Mock(dvcs=KEYS)
         self.ui.shift_pressed.return_value = False
+        self.ui.caps_lock.return_value = False
         self.ui.waiting.return_value = False
         self.presentation = Mock()
         self.controls = Mock()
@@ -97,6 +98,21 @@ class NavigationTests(unittest.TestCase):
                       item("form", "Cadastro"), item("edit", "Nome"), item("button", "Enviar"),
                       item("link", "Elo"), item("end", "Fim")]
         self.browser.snapshot.return_value = page(*self.items)
+
+    def test_quick_navigation_preserves_legacy_keys_and_moves_in_both_directions(self):
+        self.session.apply({**page(*self.items), "quickPositions": {"heading": [1, 2], "heading2": [1, 2],
+                                                                      "landmark": [1, 3]}})
+        self.commands.reading = True
+        for key, index in ((b"2", 1), (b"2", 2), (b"@", 1), (b"h", 2), (b"H", 1),
+                           (b"d", 3), (b"D", 1), (b"b", 5), (b"B", 5)):
+            self.commands.dispatch(key)
+            self.assertEqual(index, self.session.cursor.index)
+        self.commands.dispatch(b"!")
+        self.ui.write.assert_called_with("Nenhum outro título de nível 1 nesta direção.")
+        self.commands.dispatch(b"T")
+        self.ui.write.assert_called_with("Início")
+        self.commands.dispatch(b"\xa8")
+        self.ui.write.assert_called_with("Nenhum outro título de nível 6 nesta direção.")
 
     def test_address_help_search_and_menu_external_commands(self):
         self.ui.edit.side_effect = ["?", "ação & música", "   "]
@@ -168,13 +184,34 @@ class NavigationTests(unittest.TestCase):
         self.browser.snapshot.return_value = page(item("title", "Página"), password, item("text", "Trecho"))
         self.commands.open("https://example.test/")
         self.session.cursor.index = 1
-        self.commands.dispatch(b"i")
+        self.commands.dispatch(KEYS.HOME)
         self.ui.write.assert_called_with("INPUT, FORM")
         self.ui.inspect_text.assert_called_with("Senha")
         self.assertEqual(password, self.session.cursor.current)
         self.session.cursor.index = 2
         self.commands.dispatch(b"i")
         self.ui.write.assert_called_with("text")
+
+    def test_reading_shortcuts_spell_review_and_return_at_the_document_position(self):
+        address = "https://example.test/atual"
+        link = item("link", "Leia mais", href="https://example.test/materia")
+        snapshot = page(item("title", "Começo"), link, item("text", "Próximo item"), url=address)
+        self.session.apply(snapshot)
+        self.commands.reading = True
+        self.session.cursor.index = 1
+        self.ui.inspect_text.side_effect = [KEYS.CIMA, KEYS.BAIXO, KEYS.ESC, KEYS.ESC]
+        self.commands.dispatch(KEYS.HOME)
+        self.ui.inspect_text.assert_has_calls([call("Leia mais. https://example.test/materia"), call("Começo"),
+                                               call("Leia mais. https://example.test/materia")])
+        self.commands.dispatch(KEYS.F3)
+        self.ui.inspect_text.assert_called_with(address)
+        self.assertEqual(link, self.session.cursor.current)
+        self.assertEqual("continuous", self.commands.dispatch(KEYS.F9))
+        self.assertEqual(["Leia mais", "Próximo item"], list(self.ui.review_screen.call_args.args[0]))
+        self.assertEqual(link, self.session.cursor.current)
+        self.commands.dispatch(b"\x00\x84")
+        self.assertEqual(0, self.session.cursor.index)
+        self.browser.navigate.assert_not_called()
 
     def test_keyboard_navigation_and_menus(self):
         send = self.commands.dispatch
@@ -219,7 +256,7 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual("Nome", self.session.cursor.current["text"])
         send(KEYS.ESQUERDA)
         self.assertEqual("Nome", self.session.cursor.current["text"])
-        self.presentation.announce.assert_called_with(self.items[4], rapid=False)
+        self.presentation.repeat_line.assert_called_with(self.items[4], rapid=False)
         send(KEYS.PAGEDOWN)
         self.assertEqual("Fim", self.session.cursor.current["text"])
         send(KEYS.PAGEUP)
@@ -227,7 +264,7 @@ class NavigationTests(unittest.TestCase):
         send(KEYS.END)
         send(KEYS.BAIXO)
         self.presentation.notice.assert_called_with("last", "Fim da leitura.", interruptible=True)
-        send(KEYS.HOME)
+        send(b"\x00\x84")
         send(KEYS.F3)
         self.ui.write.assert_called_with("https://example.test/")
         self.ui.edit.return_value = "frase"
@@ -245,7 +282,7 @@ class NavigationTests(unittest.TestCase):
         self.browser.reload.assert_called_once()
         send(b"v")
         self.presentation.notice.assert_called_with("no_back", "Já está na primeira página.", interruptible=True)
-        send(b"x")
+        send(b"y")
         self.presentation.notice.assert_called_with("invalid", "Comando inválido. F1 abre a ajuda.",
                                                     interruptible=True)
         send(KEYS.ESC)
@@ -263,14 +300,16 @@ class NavigationTests(unittest.TestCase):
         self.browser.snapshot.return_value = page(item("title", "Página"), before, line, after)
         self.commands.open("https://example.test/")
         cursor = self.session.cursor
-        for mode in ("normal", "resumido", "detalhado"):
+        for mode in ("normal", "resumido", "detalhado", "texto"):
             self.presentation.player.mode = mode
             for index, current in ((2, line), (3, after)):
                 with self.subTest(mode=mode, kind=current["kind"]):
                     cursor.index = index
                     self.presentation.announce.reset_mock()
+                    self.presentation.repeat_line.reset_mock()
                     self.commands.dispatch(KEYS.ESQUERDA)
-                    self.presentation.announce.assert_called_once_with(current, rapid=mode != "detalhado")
+                    self.presentation.repeat_line.assert_called_once_with(current, rapid=mode in {"normal", "resumido"})
+                    self.presentation.announce.assert_not_called()
                     self.assertEqual(index, cursor.index)
         self.controls.activate.assert_not_called()
         self.commands.dispatch(KEYS.BACKSPACE)
@@ -323,17 +362,18 @@ class NavigationTests(unittest.TestCase):
         self.assertFalse(self.commands.move(1, continuous=True))
         self.controls.activate.assert_called_with(search)
         self.assertFalse(self.commands.move(1, continuous=True))
-        self.presentation.submit_prompt.assert_called_once_with(recorded=True)
+        self.presentation.announce.assert_called_with(send, rapid=False)
+        self.controls.activate.return_value = True
         self.commands.dispatch(b"s")
-        self.controls.activate.assert_called_with(send, confirmed=True)
+        self.controls.activate.assert_called_with(send)
         self.presentation.notice.assert_called_with("form_submitting", "Submetendo formulário.", interruptible=True)
         self.assertFalse(self.commands.move(1, continuous=True))
-        self.presentation.reset_prompt.assert_called_once_with(recorded=True)
+        self.presentation.announce.assert_called_with(reset, rapid=False)
         self.browser.reset_form.return_value = None
         self.commands.dispatch(b"s")
         self.browser.reset_form.assert_called_once_with(reset)
 
-    def test_google_search_uses_s_for_both_button_variants(self):
+    def test_google_search_uses_enter_and_s_for_both_button_variants(self):
         for label, input_type in (("Pesquisa Google", "button"), ("Google Search", "submit")):
             with self.subTest(label=label, input_type=input_type):
                 control = item("button", label, inputType=input_type)
@@ -343,12 +383,10 @@ class NavigationTests(unittest.TestCase):
                 self.controls.activate.return_value = False
                 self.session.cursor.index = 0
                 self.commands.move(1, continuous=True)
-                self.presentation.submit_prompt.assert_called_with(recorded=True)
+                self.presentation.announce.assert_called_with(control, rapid=False)
                 self.commands.dispatch(KEYS.ENTER)
-                self.presentation.submit_prompt.assert_called_with()
-                self.controls.activate.assert_not_called()
                 self.commands.dispatch(b"s")
-                self.controls.activate.assert_called_once_with(control, confirmed=True)
+                self.assertEqual([call(control), call(control)], self.controls.activate.call_args_list)
 
         ordinary = item("button", "Pesquisa Google", inputType="button")
         self.session.apply(page(item("title", "Outro site"), ordinary, url="https://example.test/"))
@@ -401,10 +439,10 @@ class NavigationTests(unittest.TestCase):
         self.presentation.notice.reset_mock()
         self.session.cursor.index = 2
         self.session.worker = Mock()
-        for outcome, selected in ((None, button), (11, form)):
+        for key, outcome, selected in ((b"s", None, button), (KEYS.ENTER, 11, form)):
             request = Future()
             self.session.worker.submit.return_value = request
-            self.assertEqual("loading", self.commands.dispatch(b"s"))
+            self.assertEqual("loading", self.commands.dispatch(key))
             request.set_result((snapshot, outcome))
             self.commands.finish_navigation()
             self.assertEqual(selected, self.session.cursor.current)
@@ -589,7 +627,7 @@ class NavigationTests(unittest.TestCase):
         self.assertTrue(self.commands.reading)
         self.presentation.notice.assert_called_once_with("contacting", "Contactando...", interruptible=False)
         self.ui.write.assert_any_call("O Google recebeu a pesquisa e pediu uma verificação. "
-                                      "Pressione Home e Enter para abrir o quadro reCAPTCHA no Webvox.")
+                                      "Pressione Ctrl+Page Up e Enter para abrir o quadro reCAPTCHA no Webvox.")
 
     def test_invalid_or_unsupported_address_leaves_current_page_intact(self):
         current = self.browser.snapshot.return_value
@@ -654,7 +692,7 @@ class NavigationTests(unittest.TestCase):
         self.presentation.announce.assert_called_with(checkbox)
         self.controls.activate.assert_called_once()
         self.ui.write.assert_called_with("Pressione Enter para ativar a caixa de verificação. "
-                                         "Se for necessário um desafio adicional, use V, Home e Enter.")
+                                         "Se for necessário um desafio adicional, use V, Ctrl+Page Up e Enter.")
 
     def test_google_verification_offers_native_window_when_frames_are_unavailable(self):
         self.browser.can_read_frames = False
@@ -677,6 +715,7 @@ class NavigationTests(unittest.TestCase):
         self.session.apply(verification)
         self.commands.report_http_error()
         self.controls.activate.return_value = True
+        self.ui.write.reset_mock()
         audio = item("button", "Verificação por áudio", htmlId="recaptcha-audio-button")
         challenge = page(item("title", "Desafio"), item("button", "Ajuda", disabled=True),
                          item("button", "Outra opção"), audio, document="desafio",
@@ -686,7 +725,7 @@ class NavigationTests(unittest.TestCase):
         self.controls.activate.assert_called_once_with(verification["items"][2])
         self.assertEqual(audio, self.session.cursor.current)
         self.presentation.announce.assert_called_with(audio)
-        self.ui.write.assert_called_with("Pressione Enter para abrir a verificação por áudio.")
+        self.ui.write.assert_not_called()
 
     def test_browser_window_keeps_google_verification_and_reopens_reading(self):
         verification = {**page(item("title", "Verificação"), url="https://www.google.com/sorry/index"), "status": 429}
@@ -912,12 +951,11 @@ class ControlAndAudioTests(unittest.TestCase):
         self.assertTrue(self.actions.activate(item("select", "Menu", choices=[{**choices[0], "disabled": False}], multiple=True)))
         self.presentation.notice.assert_called_with("option_off", "Desmarcado.")
         reset = item("button", "Limpar", inputType="reset")
-        self.assertFalse(self.actions.activate(reset))
-        self.assertTrue(self.actions.activate(reset, confirmed=True))
-        self.presentation.reset_prompt.assert_called_once()
+        self.assertTrue(self.actions.activate(reset))
+        self.browser.click.assert_called_with(reset)
         submit = item("button", "Enviar", inputType="submit")
-        self.assertFalse(self.actions.activate(submit))
-        self.presentation.submit_prompt.assert_called_once()
+        self.assertTrue(self.actions.activate(submit))
+        self.browser.submit.assert_called_once_with(submit)
 
     def test_editor_cancellation_and_redaction(self):
         field = item("edit", "Nome", inputType="text")
@@ -984,6 +1022,33 @@ class ControlAndAudioTests(unittest.TestCase):
         view.player.notice.assert_any_call("help_leave_reading", interruptible=False)
         view.menu_help()
         view.player.notice.assert_any_call("WBAJU06", interruptible=False)
+
+    def test_repeat_line_uses_only_speech_and_cancels_the_previous_cue(self):
+        link = item("link", "Acesso à notícia", href="https://example.test/noticia")
+        link["tags"] = ["A HREF"]
+        for mode in ("normal", "resumido", "detalhado", "texto"):
+            with self.subTest(mode=mode):
+                player = Mock(mode=mode)
+                view = Presentation(self.ui, player, Mock())
+                self.ui.reset_mock()
+                rapid = mode in {"normal", "resumido"}
+                view.repeat_line(link, rapid=rapid)
+                self.assertEqual([call.cancel_async()], player.mock_calls)
+                if rapid:
+                    self.ui.stop_for_navigation.assert_called_once_with()
+                    self.ui.defer_navigation_text.assert_called_once_with("Acesso à notícia")
+                    self.ui.write_page.assert_not_called()
+                else:
+                    self.ui.write_page.assert_called_once_with("Acesso à notícia")
+                self.assertEqual(link["href"], view.last_link)
+
+        self.ui.waiting.return_value = True
+        self.ui.reset_mock()
+        view.repeat_line(item("button", "Continuar"), rapid=True)
+        self.ui.defer_navigation_text.assert_not_called()
+        self.ui.waiting.return_value = False
+        view.repeat_line(item("button", "Continuar"))
+        self.ui.write_page.assert_called_once_with("Botão Continuar.")
 
     def test_links_use_semantic_cues_and_read_only_the_label(self):
         library = SoundLibrary(ROOT)
@@ -1092,15 +1157,18 @@ class ControlAndAudioTests(unittest.TestCase):
         view.announce(item("toggle", "Receber notícias", inputType="checkbox", checked=True))
         view.announce(item("frameset", "Quadros da página"))
         view.announce(item("end", "Fim da página"))
-        view.submit_prompt(recorded=True)
-        view.reset_prompt(recorded=True)
+        view.announce(item("button", "Enviar", inputType="submit"))
+        view.announce(item("button", "Limpar", inputType="reset"))
+        view.announce(item("button", "Fechar", disabled=True))
+        view.announce(item("button", "botão"))
         view.notice("first", "Início da leitura.", interruptible=True)
         player.notice.assert_not_called()
         self.ui.write.assert_has_calls([call("Nome. Campo de edição."),
                                        call("Mensagem. Área de texto. Enter abre o editor."), call("Receber notícias"),
                                        call("Marcado.", speak=True), call("Quadros da página", speak=True),
-                                       call("Fim da página", speak=True), call("Tecle S para submeter o formulário."),
-                                       call("Tecle S para limpar o formulário."), call("Início da leitura.", speak=True)])
+                                       call("Fim da página", speak=True), call("Início da leitura.", speak=True)])
+        self.ui.write_page.assert_has_calls([call("Botão Enviar."), call("Botão Limpar."),
+                                             call("Botão Fechar. Indisponível."), call("Botão.")])
         view.notice("back", "Voltando à página anterior.", interruptible=True)
         player.notice.assert_called_once_with("back", interruptible=True)
 
@@ -1182,7 +1250,8 @@ class ControlAndAudioTests(unittest.TestCase):
         view.announce(item("button", "Sobre este resultado"), rapid=True)
         view.announce(item("frame", "Quadro incorporado"), rapid=True)
         view.announce(item("separator", "Separador"), rapid=True)
-        self.ui.defer_navigation_text.assert_has_calls([call("Sobre este resultado"), call("Quadro incorporado"),
+        self.ui.defer_navigation_text.assert_has_calls([call("Botão Sobre este resultado.", delay=0.065),
+                                                        call("Quadro incorporado"),
                                                         call("Separador")])
         self.ui.write.assert_not_called()
 
@@ -1321,6 +1390,7 @@ class ControlAndAudioTests(unittest.TestCase):
 class InterfaceTests(unittest.TestCase):
     def setUp(self):
         keycodes = {key: getattr(KEYS, key) for key in vars(KEYS) if not key.startswith("_")}
+        keycodes["sintBip"] = Mock()
         self.dvcs = Mock(**keycodes)
         self.trace = Mock()
         with patch.dict(sys.modules, {"dvcs": self.dvcs}):
@@ -1342,6 +1412,16 @@ class InterfaceTests(unittest.TestCase):
         self.dvcs.dvcsLeTecla.side_effect = [KEYS.BAIXO]
         self.dvcs.popupMenuSeleciona.return_value = 1
         self.assertTrue(self.ui.confirm("Enviar?"))
+
+    def test_translates_physical_shift_digits_without_dead_keys_or_other_modifiers(self):
+        for digit, translated in zip(b"123456", b"!@#$%^", strict=True):
+            message = SimpleNamespace(message=0x0100, wParam=digit)
+            translate_heading_key(message, lambda key: -1 if key == 0x10 else 0)
+            self.assertEqual((0x0102, translated), (message.message, message.wParam))
+        for active in (set(), {0x10, 0x11}, {0x10, 0x12}):
+            message = SimpleNamespace(message=0x0100, wParam=ord("6"))
+            translate_heading_key(message, lambda key: -1 if key in active else 0)
+            self.assertEqual((0x0100, ord("6")), (message.message, message.wParam))
 
     def test_page_voice_cancels_and_falls_back_to_the_dvcs(self):
         self.ui.page_voice = voice = Mock()
@@ -1563,10 +1643,42 @@ class InterfaceTests(unittest.TestCase):
             self.ui.configure_webvox()
         self.dvcs.sintGravaAmbiente.assert_called_once_with("WEBVOX", "ACCEPTLANGUAGE", "fr-CA,fr;q=0.625")
 
-    def test_inspector_uses_the_read_only_dvcs_editor(self):
-        self.dvcs.sintEdita.return_value = ("", KEYS.ESC)
-        self.ui.inspect_text("\x00" + "x" * 300)
-        self.dvcs.sintEdita.assert_called_once_with("x" * 254, 1, 5, 255, False)
+    def test_inspector_spells_in_both_directions_without_invoking_the_editor(self):
+        self.dvcs.screenSize.return_value = (10, 4)
+        self.dvcs.dvcsLeTecla.side_effect = [KEYS.DIREITA, KEYS.DIREITA, KEYS.ESQUERDA, KEYS.END, KEYS.DIREITA,
+                                             KEYS.ESQUERDA, KEYS.HOME, KEYS.F12, b"\x00r"]
+        self.assertEqual(KEYS.BAIXO, self.ui.inspect_text("\x00Ação\nabcdefghijk"))
+        self.assertEqual([call("A"), call("ç"), call("ç"), call("k")], self.dvcs.sintSoletra.call_args_list)
+        self.dvcs.write.assert_any_call("Ação abcd")
+        self.dvcs.sintEdita.assert_not_called()
+
+    def test_inspector_reads_words_and_line_and_sounds_the_boundaries(self):
+        address = "https://exemplo.test/ação-42"
+        self.dvcs.screenSize.return_value = (12, 5)
+        self.dvcs.dvcsLeTecla.side_effect = [KEYS.ESQUERDA, KEYS.F1, KEYS.F1, b"\x00t", b"\x00s",
+                                            b"\x0b", KEYS.CONTROL_F1, b"\x03", b"\x00\xff", KEYS.END,
+                                            KEYS.DIREITA, KEYS.F1, KEYS.ESQUERDA, KEYS.BACKSPACE, b"\x00w",
+                                            KEYS.F1, KEYS.ESC]
+        with patch("interface.copy_to_clipboard", side_effect=[None, OSError]):
+            self.assertEqual(KEYS.ESC, self.ui.inspect_text(address + "   "))
+        self.assertEqual([call("https"), call(":"), call("2"), call("https")], self.dvcs.sintSoletra.call_args_list)
+        self.dvcs.sintetiza.assert_has_calls([call("7"), call(address)])
+        self.assertEqual(5, self.dvcs.sintBip.call_count)
+        self.dvcs.sintWriteln.assert_called_with("Não foi possível copiar o texto.")
+
+    def test_inspector_f1_speaks_a_whole_word_then_advances_to_the_next(self):
+        self.dvcs.screenSize.return_value = (80, 25)
+        self.dvcs.dvcsLeTecla.side_effect = [KEYS.F1, KEYS.F1, KEYS.F1, b"\x00t", b"\x00s", b"\x00s", KEYS.TAB]
+        self.assertEqual(KEYS.TAB, self.ui.inspect_text("Ação  rápida -42"))
+        self.assertEqual([call("Ação"), call("rápida"), call("-42")], self.dvcs.sintetiza.call_args_list)
+        self.dvcs.sintBip.assert_called_once()
+
+    def test_screen_review_wraps_text_and_opens_the_dvcs_review_at_the_first_line(self):
+        self.dvcs.screenSize.return_value = (13, 3)
+        self.ui.review_screen(iter(["Começo do trecho", "Segunda frase", "Fora do bloco"]))
+        self.assertEqual([call("Começo do"), call("trecho"), call("Segunda")], self.dvcs.write.call_args_list)
+        self.dvcs.goToXY.assert_called_with(1, 1)
+        self.dvcs.leitorDeTela.assert_called_once_with()
 
     def test_choice_limits_and_shortcuts(self):
         self.assertIsNone(self.ui.choose("Opções", []))

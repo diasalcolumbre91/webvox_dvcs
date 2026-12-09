@@ -4,13 +4,40 @@ if (String(performance.timeOrigin) !== documentId || location.href !== address) 
     return {status: "stale"};
 }
 
-const elements = [...document.querySelectorAll("video, audio")];
+const elements = [...document.querySelectorAll(action === "autoplay" ? "video" : "video, audio")];
 const key = Symbol.for("webvox.media");
 const previous = window[key];
 const player = elements.find(node => !node.paused && !node.ended) ??
     (elements.includes(previous) ? previous : elements.find(node => node.currentSrc)) ?? elements[0];
 if (!player) return {status: "missing"};
 window[key] = player;
+
+if (action === "autoplay") {
+    const toggle = document.querySelector(".ytp-autonav-toggle-button[aria-checked]");
+    if (toggle) {
+        const checked = toggle.getAttribute("aria-checked");
+        (toggle.closest("button") ?? toggle).click();
+        return new Promise(resolve => {
+            const deadline = performance.now() + 600;
+            function inspect() {
+                const current = document.querySelector(".ytp-autonav-toggle-button[aria-checked]")?.getAttribute("aria-checked");
+                if (current && current !== checked) {
+                    resolve({status: current === "true" ? "autoplay_enabled" : "autoplay_disabled"});
+                } else if (performance.now() >= deadline) {
+                    resolve({status: "autoplay_unavailable"});
+                } else {
+                    setTimeout(inspect, 25);
+                }
+            }
+            inspect();
+        });
+    }
+    if (player.matches("video") && !/(^|\.)youtube\.com$/u.test(location.hostname)) {
+        player.autoplay = !player.autoplay;
+        return {status: player.autoplay ? "autoplay_enabled" : "autoplay_disabled"};
+    }
+    return {status: "autoplay_unavailable"};
+}
 
 function state(status) {
     return {

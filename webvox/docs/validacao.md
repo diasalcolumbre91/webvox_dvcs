@@ -83,6 +83,9 @@ python -X utf8 .\testes\validar_sites.py --uol-webview2
 python -X utf8 .\testes\validar_sites.py --google
 python -X utf8 .\testes\validar_sites.py --google-webview2
 python -X utf8 .\testes\validar_sites.py --youtube-webview2
+python -X utf8 .\testes\validar_sites.py --youtube-chrome
+python -X utf8 .\testes\validar_sites.py --atalhos-web
+python -X utf8 .\testes\validar_sites.py --controles-web
 python -X utf8 .\testes\validar_sites.py --google-pelo-menu
 python -X utf8 .\testes\validar_sites.py --google-webview2 --exigir-latencia-google
 python -X utf8 .\testes\validar_sites.py --google-webview2 --instalador .\dist\Webvox-Setup.exe
@@ -104,6 +107,10 @@ O ensaio `--avisos-http` abre respostas locais 403 e 404 pelo teclado, confere o
 O ensaio `--bipe-de-elos` verifica o bipe e a ordem da fala no Normal para um elo HTML, um elo ARIA dentro de um título e uma área de mapa. Confere o ajuste por F2 e a leitura do Resumido nos dois motores. Os testes `--autenticacao-webview2` e `--autenticacao-chrome` cancelam um pedido, digitam uma senha incorreta, corrigem a senha e voltam ao mesmo elo. O servidor local confere o que recebeu, e o teste verifica que a conta e a senha não aparecem no registro. A integração do ChromeDriver também verifica a identificação e a autenticação de um proxy HTTP local.
 
 O ensaio `--atalhos-de-elo` envia os códigos estendidos à janela DVCS. Alt + A e Alt + X localizam o primeiro elo disponível, tocam os cliques de confirmação e deixam a abertura para Enter. Após voltar, o teste recria dois botões sem identificador próprio em ordem inversa e confirma que a seleção continua no mesmo botão. O teste roda com os dois motores.
+
+O ensaio `--perfis-de-leitura` soletra o elo com Home e confere F1, Ctrl+F1, soletração, Home, End e os bipes de limite no endereço aberto com F3. Também abre o bloco nativo com F9 e confere o próximo item após Escape. Em Normal, Detalhado e Resumido, verifica que Esquerda repete a linha na mesma posição sem iniciar avisos sonoros. A suíte da janela DVCS percorre itens dentro de Home, confere o rótulo e o bipe dos botões e aciona um formulário JavaScript por Enter e S. O ensaio `--marcas-de-formulario` confere as instruções das caixas e opções exclusivas e verifica no servidor os dados enviados com Enter nos dois motores.
+
+O ensaio `--atalhos-web` verifica os saltos entre cabeçalhos na Wikipédia e entre botões no Google, incluindo o retorno com Shift. O ensaio `--controles-web` alterna as duas configurações de reprodução automática, reprodução e pausa, e o volume em um vídeo HTML público. Também encontra, marca e desmarca uma caixa em uma página pública e confere os avisos de áudio do Dosvox. Os ensaios do YouTube exercitam o controle do próximo vídeo quando o player o disponibiliza.
 
 O ensaio portátil inicia `Webvox.exe` com o PATH limitado ao System32. Verifica a arquitetura x86, as versões emparelhadas de Chrome e ChromeDriver, a leitura com DVCS, os sons e a busca contra um servidor local. O ensaio do instalador exige um perfil sem Webvox instalado. Ele instala em uma pasta temporária e desinstala depois da verificação. `--envio-webview2` envia o mesmo arquivo no documento principal e em um quadro aninhado, confirma o evento nativo e compara os bytes recebidos.
 

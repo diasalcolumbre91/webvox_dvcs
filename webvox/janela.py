@@ -62,6 +62,7 @@ class ReadingWindow:
             if self.session.loading_link() is True and self.session.navigation_ready():
                 self.finish_navigation()
                 continue
+            self.ui.navigation_keys = self.commands.reading
             key = self.ui.key(blocking=False)
             now = time.monotonic()
             if key in (b"\xde", b"\xdf"):
@@ -92,6 +93,7 @@ class ReadingWindow:
             elif self.continuous and now >= self.next_line and not self.ui.speaking():
                 if self.ui.waiting() is True:
                     continue
+                self.ui.navigation_keys = False
                 self.continuous = self.commands.move(1, continuous=True)
                 self.next_line = self.ui.deadline()
             else:
@@ -148,6 +150,7 @@ class ReadingWindow:
                 self.set_reading_mode(self.commands.resume())
 
     def attempt(self, command):
+        self.ui.navigation_keys = False
         try:
             return command()
         except BrowserError as error:

@@ -6,6 +6,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 
 DEFAULT_SEARCH = "https://html.duckduckgo.com/html/?kl=br-pt"
+GOOGLE_HOSTS = {"google.com", "www.google.com", "google.com.br", "www.google.com.br"}
 INLINE_INPUTS = frozenset({"text", "search", "url", "email", "tel", "password", "file", "number", "date",
                            "time", "datetime-local", "month", "week", "color", "range"})
 
@@ -23,8 +24,18 @@ def submit_button(item):
     return item["kind"] == "button" and item.get("inputType") in {"submit", "image"} and not item.get("disabled")
 
 
-def reset_button(item):
-    return item["kind"] == "button" and item.get("inputType") == "reset" and not item.get("disabled")
+def form_button_action(item, url):
+    if item["kind"] != "button" or item.get("disabled") or item.get("readOnly"):
+        return None
+    if submit_button(item):
+        return "submit"
+    if item.get("inputType") == "reset":
+        return "reset"
+    if item["text"].casefold() in {"pesquisa google", "google search"}:
+        address = urlsplit(url)
+        if address.hostname in GOOGLE_HOSTS and address.path in {"/", "/search"}:
+            return "submit"
+    return None
 
 
 def editable_form_toggle(item):
@@ -76,7 +87,7 @@ class ControlActions:
         self.presentation = presentation
         self.resources = resources
 
-    def activate(self, item, submit=None, *, confirmed=False, checked=None):
+    def activate(self, item, submit=None, *, checked=None):
         if item.get("disabled") or item.get("readOnly"):
             self.ui.write("Controle indisponível para alteração.")
             return False
@@ -94,13 +105,6 @@ class ControlActions:
         if checked is not None and editable_form_toggle(item):
             return self._perform(partial(self.browser.set_toggle, item, checked), submit)
         if kind in {"button", "toggle"}:
-            if kind == "button":
-                if submit_button(item) and not confirmed:
-                    self.presentation.submit_prompt()
-                    return False
-                if reset_button(item) and not confirmed:
-                    self.presentation.reset_prompt()
-                    return False
             action = self.browser.submit if submit_button(item) else self.browser.click
             return self._perform(partial(action, item), submit)
         self.ui.write("Este item é apenas para leitura.")

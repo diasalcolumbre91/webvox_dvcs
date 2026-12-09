@@ -29,6 +29,7 @@ state.nodes = new Map();
 
 const items = [];
 const positions = {};
+const quickPositions = {};
 const controls = [];
 const accessKeys = {};
 const readingLines = [];
@@ -50,6 +51,11 @@ const typeLabels = {
     submit: "botão de submissão", reset: "botão de reiniciar", button: "botão",
     textarea: "campo de texto multilinha", file: "arquivo",
 };
+const landmarkRoles = new Set(["banner", "complementary", "contentinfo", "main", "navigation", "search"]);
+
+function markQuick(kind, index = items.length) {
+    (quickPositions[kind] ??= new Set()).add(index);
+}
 
 function stableId(node) {
     if (!state.ids.has(node)) state.ids.set(node, ++state.next);
@@ -69,6 +75,8 @@ function push(node, kind, text, data = {}) {
         data.href ?? "", ownId && kind !== "text" ? "" : text,
     ];
     (positions[kind] ??= []).push(items.length);
+    if (data.inputType === "checkbox") markQuick("checkbox");
+    if (host?.closest('[aria-invalid="spelling"]')) markQuick("spelling");
     if (actionable.has(kind)) controls.push(items.length);
     readingLines.push(line);
     items.push({id: kind + ":" + id, node: id, document: state.document, kind, text, tags, anchors, key: JSON.stringify(semantic),
@@ -188,16 +196,19 @@ function visit(node) {
         )) return;
     }
     const heading = /^H[1-6]$/u.test(tag) || role === "heading";
+    const level = heading ? Number(node.getAttribute("aria-level")) || Number(tag.slice(1)) || 2 : 0;
+    const annotation = ["INS", "DEL"].includes(tag) || role === "comment";
     const control = (["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY"].includes(tag) ||
         (["A", "AREA"].includes(tag) && node.hasAttribute("href")) ||
         ["link", "button", "checkbox", "radio", "switch"].includes(role) ||
         (node.isContentEditable && !node.parentElement?.isContentEditable));
-    const separates = heading || control || blocks.has(tag) ||
+    const separates = heading || annotation || control || blocks.has(tag) ||
         ["block", "flex", "grid", "list-item", "table"].includes(style.display) ||
         ["BR", "FORM", "HR", "IFRAME", "FRAME"].includes(tag);
     const visible = style.visibility === "visible";
     const anchor = visible && (node.id || (tag === "A" && node.getAttribute("name")));
     if (separates || anchor) flush();
+    const first = items.length;
     if (anchor) anchors.push(anchor);
     if (visible) {
         if (tag === "P") line += 2;
@@ -208,7 +219,11 @@ function visit(node) {
             const label = name(node);
             // Um título pode conter um elo ou outro controle que também deve ser alcançável.
             if (!node.querySelector("a[href],button,input,select,textarea,[role=button],[role=link]")) {
-                if (label) push(node, "heading", label);
+                if (label) {
+                    markQuick("heading");
+                    markQuick("heading" + level);
+                    push(node, "heading", label, {headingLevel: level});
+                }
                 return;
             }
         }
@@ -230,6 +245,12 @@ function visit(node) {
             push(node, "frame", node.title || node.name || "Quadro incorporado", {href: node.src});
             return;
         }
+        if (["VIDEO", "AUDIO", "EMBED", "OBJECT"].includes(tag)) {
+            flush();
+            markQuick("embedded");
+            push(node, "media", name(node) || ({VIDEO: "Vídeo", AUDIO: "Áudio"}[tag] ?? "Objeto incorporado"));
+            return;
+        }
     }
     const detailEnd = visible && ["B", "I", "CENTER", "MARQUEE", "FORM"].includes(tag);
     if (node.shadowRoot) watch(node.shadowRoot);
@@ -241,6 +262,18 @@ function visit(node) {
     }
     for (const child of children) visit(child);
     if (separates) flush();
+    if (visible && items.length > first) {
+        if (heading) {
+            markQuick("heading", first);
+            markQuick("heading" + level, first);
+        }
+        if (tag === "P") markQuick("paragraph", first);
+        if (annotation) markQuick("annotation", first);
+        if (["application", "dialog"].includes(role)) markQuick("embedded", first);
+        if (landmarkRoles.has(role) || ["ASIDE", "MAIN", "NAV", "SEARCH"].includes(tag) ||
+            (["HEADER", "FOOTER"].includes(tag) && !node.parentElement?.closest("article,aside,main,nav,section")) ||
+            (["region", "form"].includes(role) && name(node))) markQuick("landmark", first);
+    }
     if (detailEnd) {
         tags.push("/" + tag);
         if (tag === "FORM") push(node, "form_end", "Fim do formulário");
@@ -260,4 +293,5 @@ push(document.documentElement, "end", "Fim da página");
 const status = performance.getEntriesByType("navigation")[0]?.responseStatus;
 return {document: state.document, url: location.href, entry: window.navigation?.currentEntry?.key,
     title, items, status, mime: document.contentType, version: state.version, positions, controls, accessKeys, readingLines,
+    quickPositions: Object.fromEntries(Object.entries(quickPositions).map(([key, values]) => [key, [...values].sort((a, b) => a - b)])),
     top: window === window.top};

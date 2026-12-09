@@ -73,6 +73,17 @@ def verify_semantics(snapshot):
     assert any(entry["kind"] == "edit" and entry.get("readOnly") for entry in items)
     assert any(entry["kind"] == "toggle" and entry.get("checked") for entry in items)
     assert any(entry["kind"] == "select" and entry.get("multiple") for entry in items)
+    quick = {key: [items[index]["text"] for index in positions] for key, positions in snapshot["quickPositions"].items()}
+    assert quick["heading1"] == ["Título principal"]
+    assert len(quick["heading2"]) == 2
+    assert quick["heading4"] == ["Título com papel ARIA"]
+    assert quick["heading6"] == ["Título profundo"]
+    assert quick["landmark"] == ["Título principal", "Índice do ensaio"]
+    assert quick["checkbox"] == ["Aceitar aviso"]
+    assert quick["embedded"] == ["Vídeo incorporado"]
+    assert quick["annotation"] == ["Anotação incluída"]
+    assert quick["spelling"] == ["Erro marcado"]
+    assert "Fim do conteúdo" in quick["paragraph"]
 
 
 def profile_media():
@@ -90,7 +101,8 @@ def profile_media():
         assert browser.execute(*args, "toggle", 0)["status"] == "missing"
         browser.execute("""
             const player = {
-                paused: true, ended: false, currentSrc: "fixture", currentTime: 14, volume: .5, muted: false,
+                paused: true, ended: false, currentSrc: "fixture", currentTime: 14, volume: .5, muted: false, autoplay: false,
+                matches(selector) { return selector === "video"; },
                 seekable: {length: 3, start: i => [0, 20, 45][i], end: i => [5, 25, 45][i]},
                 play() { this.paused = false; return Promise.resolve(); },
                 pause() { this.paused = true; },
@@ -98,6 +110,17 @@ def profile_media():
             window.mediaFixture = player;
             document.querySelectorAll = () => [player];
         """)
+        assert browser.execute(*args, "autoplay", 0)["status"] == "autoplay_enabled"
+        assert browser.execute(*args, "autoplay", 0)["status"] == "autoplay_disabled"
+        browser.execute("""
+            const toggle = document.createElement("button");
+            toggle.className = "ytp-autonav-toggle-button";
+            toggle.setAttribute("aria-checked", "true");
+            toggle.onclick = () => toggle.setAttribute("aria-checked", "false");
+            document.body.append(toggle);
+        """)
+        assert browser.execute(*args, "autoplay", 0)["status"] == "autoplay_disabled"
+        assert browser.execute(*args, "autoplay", 0)["status"] == "autoplay_unavailable"
         assert browser.media_action(*args, "toggle", 0)["status"] == "playing"
         assert browser.execute("return document.body.hasAttribute('tabindex');") is False
         assert browser.media_action(*args, "toggle", 0)["status"] == "paused"

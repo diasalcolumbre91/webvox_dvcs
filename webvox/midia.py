@@ -10,6 +10,7 @@ from transporte import BrowserError
 MEDIA_KEYS = {
     b"k": ("toggle", 0), b"j": ("seek", -10), b".": ("seek", 10),
     b"-": ("volume", -10), b"+": ("volume", 10), b"u": ("mute", 0),
+    b"z": ("autoplay", 0),
 }
 MESSAGES = {
     "missing": "Não encontrei um player de áudio ou vídeo nesta página.",
@@ -19,6 +20,9 @@ MESSAGES = {
     "play_error": "O navegador não conseguiu iniciar a reprodução.",
     "buffering": "Aguardando o carregamento do áudio ou vídeo.",
     "seek_unavailable": "Ainda não é possível mudar a posição da reprodução.",
+    "autoplay_enabled": "Reprodução automática ligada.",
+    "autoplay_disabled": "Reprodução automática desligada.",
+    "autoplay_unavailable": "O player não informou a opção de reprodução automática.",
 }
 
 

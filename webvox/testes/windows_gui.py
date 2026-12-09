@@ -14,6 +14,7 @@ USER.GetWindowTextW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
 USER.GetClassNameW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
 USER.MapVirtualKeyW.argtypes = (wintypes.UINT, wintypes.UINT)
 USER.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+USER.PostMessageA.argtypes = USER.PostMessageW.argtypes
 
 
 def windows(pid):
@@ -67,6 +68,13 @@ def type_text(hwnd, value):
             raise ctypes.WinError(ctypes.get_last_error())
         # O buffer do DVCRT comporta 64 caracteres. Simule digitação gradual.
         time.sleep(0.024)
+
+
+def go_to_page_start(hwnd):
+    # Envie o código do DVCRT para Ctrl+Page Up sem alterar o teclado do usuário.
+    for code in (0, 0x84):
+        if not USER.PostMessageA(hwnd, 0x102, code, 1):
+            raise ctypes.WinError(ctypes.get_last_error())
 
 
 def capture_bmp(hwnd, destination):

@@ -1,0 +1,25 @@
+Correção da voz Liane no Webvox
+
+Problema
+
+O Webvox abria a janela DVCS e tocava os arquivos WAV, mas a voz Liane não iniciava. A reprodução dos WAV e a síntese de fala são operações separadas. Ouvir os avisos gravados confirmava a reprodução dos sons, mas não confirmava que a síntese estava ativa.
+
+Diagnóstico
+
+O dosvox.ini já configurava a Liane. O DVCS lia SAPI=SIM na seção [TRADUTOR] e TIPOSAPI=3 na seção [SERVFALA]. O tipo 3 seleciona o motor Liane do Dosvox. O diretório informado em [LIANETTS] era C:\Winvox\lianetts e continha mbrola.dll e a base de voz br4.
+
+O histórico do TNetvox mostrou que a correção anterior colocava a DLL e a base à disposição no diretório de execução. A leitura do DVTradutor confirmou que o motor abre mbrola.dll pelo nome e consulta o Registro para localizar a base. Nesta instalação, a entrada da base estava ausente na visão de 32 bits do Registro. Por isso, o diretório de trabalho influenciava a localização dos arquivos durante a inicialização.
+
+O teste reproduziu a falha com o DVCS oficial de 32 bits. Carregar mbrola.dll pelo caminho absoluto ainda deixava SAPIPresente() com valor falso. Inicializar na pasta da Liane carregou o MBROLA e a base. SAPIPresente() passou a retornar verdadeiro e a voz começou a sintetizar.
+
+Correção aplicada
+
+O módulo webvox\voz.py lê pelo DVCS os parâmetros do dosvox.ini. Quando o perfil seleciona a Liane, o Webvox usa temporariamente o diretório [LIANETTS] DIR durante sintInic. Se a primeira tentativa falhar, chama sintReinic com a voz, a velocidade e o tom do perfil, ainda dentro desse diretório. Terminada a inicialização, o Webvox restaura a pasta de trabalho anterior. A Liane continua disponível para a leitura das páginas.
+
+Validação
+
+O teste nativo verificou que o DVCS x86 carregou C:\Winvox\lianetts\mbrola.dll e sinalizou fala ativa ao pronunciar a frase de teste, já depois da restauração da pasta de trabalho. O pacote extraído também ativou a Liane ao abrir uma página com iniciar.ps1. O SHA-256 do dosvox.ini foi comparado antes e depois e permaneceu igual.
+
+O teste independente está em webvox\testes\validar_voz.py. Os detalhes da configuração e a referência ao código do DVTradutor estão em webvox\docs\voz.md.
+
+O Webvox também lê a seção [WEBVOX] na abertura. VELOCIDADE seleciona o perfil de 1 a 5, e o DVCS aplica os ajustes CORTAFALA e RAPIDINHO do perfil às gravações PCM. As configurações da Liane continuam na seção [SERVFALA]. O menu C ou a tecla F4 abre os ajustes de áudio do Webvox. A reprodução pode ser interrompida pelo teclado durante a leitura.

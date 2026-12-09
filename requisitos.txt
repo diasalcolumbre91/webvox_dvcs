@@ -1,0 +1,17 @@
+Modernização do Webvox com ChromeDriver e DVCS
+Atue como especialista em modernização de software legado e acessibilidade digital. Estude o código-fonte do Webvox, escrito em Pascal e doravante referido como código legado, e modernize sua implementação preservando o modelo de navegação utilizado por pessoas cegas.
+1. Investigue o código legado
+Baixe o código-fonte do Webvox e identifique a versão analisada. Localize as rotinas de carregamento de páginas, leitura de conteúdo, navegação por teclado e interação com links, campos e formulários. Sempre que possível, execute o Webvox para conferir esses comportamentos. Documente o uso das setas, a ordem de leitura e a forma como o usuário ativa os elementos da página.
+2. Defina a arquitetura
+Use o DVCS como framework da aplicação, conforme o repositório indicado no link anexado à tarefa. Estude sua documentação e seus pontos de extensão antes de definir a integração.
+Use o Chrome com a versão estável mais recente e compatível do ChromeDriver. O Chrome deve carregar e renderizar as páginas, executar JavaScript e processar as interações. O ChromeDriver deve controlar o navegador e permitir que a aplicação consulte o estado da página.
+Preserve a navegação por setas e a leitura estática e sequencial sempre que possível. Quando o conteúdo mudar, atualize a representação para leitura e preserve a posição do usuário sempre que o elemento correspondente continuar disponível.
+3. Reaproveite integralmente os sons originais
+Todos os arquivos .wav fornecidos no pacote devem ser mantidos integralmente e reproduzidos pela aplicação modernizada. Preserve os arquivos originais, inclua-os na distribuição e implemente sua reprodução efetiva durante o uso.
+Identifique no código legado os eventos que acionam cada som e preserve essa correspondência. Valide a reprodução de cada arquivo .wav e confira, nos fluxos de navegação, se o som é tocado no momento correto. Se a finalidade de algum arquivo não puder ser determinada, registre a pendência explicitamente.
+4. Implemente e valide
+Implemente primeiro um fluxo completo que permita abrir uma página, percorrê-la com as setas, ativar um link e interagir com um formulário ou conteúdo dinâmico. Valide o fluxo pelo teclado em páginas estáticas e em páginas que dependam de JavaScript.
+Entregue o código funcional, as instruções de instalação e execução e um resumo dos comportamentos preservados, das limitações encontradas e dos testes de reprodução dos sons.
+anexos:
+webvox:https://intervox.nce.ufrj.br/dosvox/upgrade/download/webvox.zip
+dvcs: https://github.com/thgcode/dvcs/releases/download/v0.3/dvcs.zip

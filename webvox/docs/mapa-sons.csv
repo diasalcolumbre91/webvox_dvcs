@@ -1,0 +1,244 @@
+arquivo,evento_legado,texto_legado,outros_indicios,wav_identicos,reproducao_moderna,situacao
+som/Somtags/Blimblom.wav,normal: FORM (Webtags.ini:46),,,,normal: FORM,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Boing.wav,normal: CAPTION (Webtags.ini:22),,,,normal: CAPTION,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Buic.wav,normal: CENTER (Webtags.ini:11),,,som/Somtags/Detalhe/Buicc.wav,normal: CENTER,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Camera.wav,normal: IMG (Webtags.ini:31),,,,normal: IMG,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Carro.wav,normal: FRAMESET (Webtags.ini:43),,,,normal: FRAMESET,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Chicote.wav,normal: UL (Webtags.ini:32),,,,normal: UL,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Click.wav,normal: OL (Webtags.ini:34),,,,normal: OL,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Cliclik.wav,normal: SELECT (Webtags.ini:52),,,som/Somtags/Detalhe/Clopp.wav,normal: SELECT,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Detalhe/$b.wav,detalhado: /B (Webtags2.ini:14),,,,detalhado: /B,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Detalhe/$center.wav,detalhado: /CENTER (Webtags2.ini:10),,,,detalhado: /CENTER,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Detalhe/$form.wav,detalhado: /FORM (Webtags2.ini:51),,,,detalhado: /FORM,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Detalhe/$i.wav,detalhado: /I (Webtags2.ini:16),,,,detalhado: /I,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Detalhe/$marquee.wav,detalhado: /MARQUEE (Webtags2.ini:18),,,,detalhado: /MARQUEE,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Detalhe/$title.wav,detalhado: /TITLE (Webtags2.ini:6),,,,detalhado: /TITLE,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Detalhe/B.wav,detalhado: B (Webtags2.ini:13),,,,detalhado: B,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Detalhe/Buicc.wav,,,"Mesmos bytes de som/Somtags/Buic.wav, associado a normal: CENTER (Webtags.ini:11) | Arquivo ausente das associações de Webtags.ini e Webtags2.ini originais",som/Somtags/Buic.wav,Catálogo,"Pendente: evento ativo não confirmado, reprodução disponível no catálogo"
+som/Somtags/Detalhe/Center.wav,detalhado: CENTER (Webtags2.ini:9),,,,detalhado: CENTER,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Detalhe/Chimes.wav,,,Arquivo ausente das associações de Webtags.ini e Webtags2.ini originais,,Catálogo,"Pendente: evento ativo não confirmado, reprodução disponível no catálogo"
+som/Somtags/Detalhe/Clopp.wav,,,"Mesmos bytes de som/Somtags/Cliclik.wav, associado a normal: SELECT (Webtags.ini:52) | Arquivo ausente das associações de Webtags.ini e Webtags2.ini originais",som/Somtags/Cliclik.wav,Catálogo,"Pendente: evento ativo não confirmado, reprodução disponível no catálogo"
+som/Somtags/Detalhe/Digitar.wav,,,Arquivo ausente das associações de Webtags.ini e Webtags2.ini originais,,Catálogo,"Pendente: evento ativo não confirmado, reprodução disponível no catálogo"
+som/Somtags/Detalhe/Form.wav,detalhado: FORM (Webtags2.ini:50),,,,detalhado: FORM,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Detalhe/Hr.wav,detalhado: HR (Webtags2.ini:19),,,,detalhado: HR,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Detalhe/Href.wav,detalhado: A HREF (Webtags2.ini:45),,,,Catálogo,"Evento legado identificado, reprodução disponível no catálogo"
+som/Somtags/Detalhe/I.wav,detalhado: I (Webtags2.ini:15),,,,detalhado: I,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Detalhe/Img.wav,detalhado: IMG (Webtags2.ini:33),,,,detalhado: IMG,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Detalhe/Laser.wav,,,Arquivo ausente das associações de Webtags.ini e Webtags2.ini originais,som/Somtags/Laser.wav,Catálogo,"Pendente: evento ativo não confirmado, reprodução disponível no catálogo"
+som/Somtags/Detalhe/Marquee.wav,detalhado: MARQUEE (Webtags2.ini:17),,,,detalhado: MARQUEE,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Detalhe/P.wav,detalhado: P (Webtags2.ini:12),,,,detalhado: P,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Detalhe/Piff.wav,,,"Mesmos bytes de som/Somtags/Tchi.wav, associado a normal: A HREF (Webtags.ini:41) | Arquivo ausente das associações de Webtags.ini e Webtags2.ini originais",som/Somtags/Tchi.wav,Catálogo,"Pendente: evento ativo não confirmado, reprodução disponível no catálogo"
+som/Somtags/Detalhe/Pucc.wav,,,Arquivo ausente das associações de Webtags.ini e Webtags2.ini originais,,Catálogo,"Pendente: evento ativo não confirmado, reprodução disponível no catálogo"
+som/Somtags/Detalhe/Title.wav,detalhado: TITLE (Webtags2.ini:5),,,,detalhado: TITLE,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Detalhe/Zing.wav,,,Arquivo ausente das associações de Webtags.ini e Webtags2.ini originais,,Catálogo,"Pendente: evento ativo não confirmado, reprodução disponível no catálogo"
+som/Somtags/Digitar.wav,normal: INPUT (Webtags.ini:48),,,,normal: INPUT,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Filedone.wav,normal: /HEAD (Webtags.ini:6),,,,normal: /HEAD,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Laser.wav,,,Arquivo ausente das associações de Webtags.ini e Webtags2.ini originais,som/Somtags/Detalhe/Laser.wav,Catálogo,"Pendente: evento ativo não confirmado, reprodução disponível no catálogo"
+som/Somtags/Lembrete.wav,normal: TITLE (Webtags.ini:7),,,,normal: TITLE,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Msgbell.wav,normal: I (Webtags.ini:16),,,,normal: I,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Msgsent.wav,normal: HR (Webtags.ini:17),,,,normal: HR,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Notify.wav,normal: /HTML (Webtags.ini:4),,,,normal: /HTML,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Plon.wav,normal: B (Webtags.ini:15),,,,normal: B,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Plugin.wav,normal: HTML (Webtags.ini:3),,,,normal: HTML,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Tchi.wav,normal: A HREF (Webtags.ini:41),,,som/Somtags/Detalhe/Piff.wav,normal: A HREF | detalhado: A HREF,Evento ligado e reprodução disponível no catálogo
+som/Somtags/Url.wav,,,Arquivo ausente das associações de Webtags.ini e Webtags2.ini originais,,Catálogo,"Pendente: evento ativo não confirmado, reprodução disponível no catálogo"
+som/Webvox/Wbabredi.wav,webMail.pas:288 mensagem | webvox.dpr:198 mensagem,Abrindo editor,,,opening_editor,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbaju01.wav,webvox.dpr:344 mensagem,As opções são:,,,ajuda do menu,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbaju02.wav,webvox.dpr:345 mensagem,  T    trazer página da rede,,,menu e ajuda,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbaju03.wav,webvox.dpr:346 mensagem,  L    ler página,,,menu e ajuda,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbaju04.wav,webvox.dpr:347 mensagem,  V    voltar à última página lida,,,menu e ajuda,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbaju05.wav,webvox.dpr:348 mensagem,  S    páginas selecionadas,,,menu e ajuda,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbaju06.wav,webvox.dpr:349 mensagem,  A    trazer a página de um arquivo local,,,menu e ajuda,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbaju07.wav,webvox.dpr:350 mensagem,  G    gravar página em texto,,,menu e ajuda,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbaju08.wav,webvox.dpr:351 mensagem,  O    gravar no formato original,,,menu e ajuda,Evento ligado e reprodução disponível no catálogo
+som/Webvox/wbaju09a.wav,webvox.dpr:352 mensagem,  X    exportar texto da página para área de transferência,,,menu e ajuda,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbaju10.wav,webvox.dpr:353 mensagem,  C    configurar o programa,,,menu e ajuda,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbaju101.wav,WEBTRAZ.PAS:672 mensagem,"Tecle um nome no formato usual da web, por exemplo:",,,address_example,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbaju102.wav,WEBTRAZ.PAS:673 mensagem,http://www.nomedaempresa.com.br,,,address_example_url,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbaju103.wav,WEBTRAZ.PAS:674 mensagem,Para acessar a página do DOSVOX tecle,,,address_dosvox,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbaju104.wav,WEBTRAZ.PAS:675 mensagem,http://caec.nce.ufrj.br,,,address_dosvox_url,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbaju11.wav,,  I    falar em outra língua,"webmsg.pas:216 define o texto em pegaTextoMensagem, sem chamada localizada",,Catálogo,"Pendente: evento ativo não confirmado, reprodução disponível no catálogo"
+som/Webvox/wbaju12.wav,webvox.dpr:354 mensagem,  N    trazer página sem ler,,,menu e ajuda,Evento ligado e reprodução disponível no catálogo
+som/Webvox/wbaju13.wav,webvox.dpr:355 mensagem,  R    recarregar esta página,,,menu e ajuda,Evento ligado e reprodução disponível no catálogo
+som/Webvox/wbaju14.wav,webvox.dpr:356 mensagem,  P    guardar página preferida,,,menu e ajuda,Evento ligado e reprodução disponível no catálogo
+som/Webvox/wbaju15.wav,webvox.dpr:357 mensagem,  E    enviar página por email,,,menu e ajuda,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbaju16.wav,webvox.dpr:358 mensagem,  B    carregar páginas do buscador,,,menu e ajuda,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbaju19.wav,webvox.dpr:359 mensagem,  ESC  terminar o programa,,,ajuda do menu,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbarqhtm.wav,webGrava.pas:107 mensagem,Arquivando pagina no formato original,,,save_original,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbarqnao.wav,webGrava.pas:204 mensagem | WEBTRAZ.PAS:767 mensagem,Este arquivo não existe,,,missing_file,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbarqtxt.wav,webGrava.pas:47 mensagem,Arquivando pagina em formato texto,,,save_text,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbasscar.wav,webMail.pas:313 mensagem,Qual o assunto da carta ? ,,,mail_ask_subject,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbautent.wav,WEBTRAZ.PAS:1154 mensagem,Servidor solicitou autenticação,,,http_authentication,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbblkcpy.wav,webvox.dpr:266 mensagem,Bloco copiado,,,copied,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbbmkrem.wav,WEBBMARK.PAS:365 mensagem,Removido,,,bookmark_removed,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBBUSGRV.wav,WEBBUSCA.PAS:146 mensagem,Vou tentar buscar e gravar ,,,batch_loading,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbcampod.wav,WEBLEIT.PAS:741 mensagem,"Campo de digitação, tecle ENTER para editar",,,textarea,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBCANCEL.wav,WEBTRAZ.PAS:192 mensagem | WEBTRAZ.PAS:404 mensagem,Confirma o cancelamento? (S/N): ,,som/Webvox/WBEXECAT.wav,cancel_loading,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbcarnao.wav,webMail.pas:124 mensagem,"Erro no disco, carta não foi enviada",,,mail_draft_error,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBCATCRI.wav,WEBCATAL.PAS:177 mensagem, foi criado,,,catalog_created,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBCATEXI.wav,WEBCATAL.PAS:384 mensagem,Existem ,,,catalog_count_begin,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBCATLIS.wav,WEBCATAL.PAS:386 mensagem, catálogos a serem listados,,,catalog_count_end,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBCATNSL.wav,WEBCATAL.PAS:411 mensagem,"Não posso, não existe nenhum catálogo selecionado",,,no_catalog,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBCATPRM.wav,WEBCATAL.PAS:340 mensagem,primeiro,,,catalog_first,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBCATULT.wav,WEBCATAL.PAS:322 mensagem,último,,,catalog_last,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBCATVAZ.wav,WEBCATAL.PAS:293 mensagem,"Seu catálogo está vazio, F1 ajuda",,,catalogs_empty,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbchkbox.wav,WEBLEIT.PAS:414 mensagem,Ítem múltiplo de seleçao: ,,,checkbox,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbcmdinv.wav,WEBLEIT.PAS:2792 mensagem,"Comando inválido, F1 ajuda",,,invalid,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBCNFASU.wav,WEBCARTA.PAS:302 mensagem,Confirma como assunto : ,,,mail_subject,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbcnfenv.wav,WEBCARTA.PAS:404 mensagem | webMail.pas:328 mensagem,Confirma envio ?,,,mail_confirm,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBCNFEXC.wav,WEBBMARK.PAS:344 mensagem | WEBCATAL.PAS:195 mensagem,Confirma a exclusão de ,,,delete_confirm,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbcnffim.wav,webvox.dpr:308 mensagem,Confirma fim (s/n): ,,,confirm_exit,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbcntftp.wav,WEBFTP.PAS:353 mensagem,Contactando servidor de FTP em ,,,ftp_connect,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBCNTSEL.wav,WEBCATAL.PAS:426 mensagem,Continue selecionando ou tecle ESC para sair,,,catalog_continue,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbcombmk.wav,WEBBMARK.PAS:156 mensagem,Digite um comentário para esta seleção,,,bookmark_comment,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbcomcan.wav,,Comunicação cancelada,"webmsg.pas:120 define o texto em pegaTextoMensagem, sem chamada localizada",,Catálogo,"Pendente: evento ativo não confirmado, reprodução disponível no catálogo"
+som/Webvox/Wbconok.wav,,Conexão realizada,"webmsg.pas:78 define o texto em pegaTextoMensagem, sem chamada localizada",,Catálogo,"Pendente: evento ativo não confirmado, reprodução disponível no catálogo"
+som/Webvox/Wbconta.wav,WEBTRAZ.PAS:1159 mensagem,Informe sua conta  ,,,http_account,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbcontac.wav,WEBTRAZ.PAS:1043 mensagem,Contactando...  ,WEBTRAZ.PAS:1045 pegaTextoMensagem,,contacting,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbcoptru.wav,webvox.dpr:250 mensagem,"Não coube na área de transferência, foi truncado",,,Catálogo,"Evento legado identificado, reprodução disponível no catálogo"
+som/Webvox/WBDESEDI.wav,WEBCARTA.PAS:377 mensagem,Deseja editar o arquivo ? ,,,mail_edit,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbdesist.wav,WEBBMARK.PAS:149 mensagem | WEBBMARK.PAS:160 mensagem | WEBBMARK.PAS:225 mensagem | webGrava.pas:144 mensagem | WEBTRAZ.PAS:941 mensagem | WEBTRAZ.PAS:1165 mensagem | WEBTRAZ.PAS:1193 mensagem | webvox.dpr:180 mensagem | webvox.dpr:330 mensagem,Desistiu...,,,cancel,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbdeslig.wav,WEBLEIT.PAS:429 mensagem | WEBLEIT.PAS:477 mensagem, desligado. ,,,off,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBDIGNVA.wav,WEBCARTA.PAS:318 mensagem,Então digite um novo assunto: ,,,mail_new_subject,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBDIGNVE.wav,,Digite então o novo endereço: ,WEBCARTA.PAS:342 chamada comentada,,Catálogo,"Chamada desativada no legado, reprodução disponível no catálogo"
+som/Webvox/WBDIGOT.wav,WEBCARTA.PAS:278 mensagem,Digite O para enviar em formato original ou T para texto: ,,,mail_format,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbdigpag.wav,WEBBMARK.PAS:145 mensagem,Qual o nome da página desejada ?,,,bookmark_address,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbdirftp.wav,WEBFTP.PAS:356 mensagem,Recebendo diretório remoto de ,,,ftp_directory,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbdmark.wav,WEBLEIT.PAS:643 mensagem, desmarcado,,,option_off,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbedinom.wav,WEBFTP.PAS:363 mensagem | webGrava.pas:115 mensagem,"Editore o nome, tecle ENTER para confirmar ou ESC para cancelar: ",,,edit_filename,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBEDIT.wav,webvox.dpr:504 mensagem,Editore o nome da página atual,,,edit_address,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBEDPREF.wav,webvox.dpr:325 mensagem,Editore o nome da página preferida,,,preferred_address,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBENHTLM.wav,WEBCARTA.PAS:141 mensagem,"Ok, irei enviar em formato html",,,mail_original,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbenvcar.wav,webMail.pas:128 mensagem,Enviando a carta,,,mail_sending,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wberraut.wav,WEBTRAZ.PAS:1156 mensagem,Autenticação não foi aceita,,,http_authentication_rejected,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wberrcom.wav,webvox.dpr:83 mensagem,Não consegui ativar o sistema de comunicações do micro,,,Catálogo,"Evento legado identificado, reprodução disponível no catálogo"
+som/Webvox/Wberrdsk.wav,webGrArq.pas:210 mensagem | WEBTRAZ.PAS:357 mensagem,Problemas para gravar texto no disco,,,text_disk_error,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wberredi.wav,WEBCARTA.PAS:400 mensagem | webMail.pas:309 mensagem | webvox.dpr:205 mensagem,Erro ao acionar o editor de textos,,,editor_error,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wberrenv.wav,webMail.pas:271 mensagem,Erro de comunicação ao enviar a carta,,,mail_error,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBERRGPG.wav,,Erro ao guardar referência da página,"webmsg.pas:631 define o texto em pegaTextoMensagem, sem chamada localizada",,Catálogo,"Pendente: evento ativo não confirmado, reprodução disponível no catálogo"
+som/Webvox/Wberrgrd.wav,WEBBMARK.PAS:53 mensagem | WEBBUSCA.PAS:51 mensagem | WEBCARTA.PAS:126 mensagem | WEBFTP.PAS:384 mensagem | webGrava.pas:165 mensagem | webGrava.pas:216 mensagem,Problemas para gravar arquivo no disco,,,write_error,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wberrtxt.wav,webGrava.pas:82 mensagem | webvox.dpr:187 mensagem,Erro ao gravar o arquivo texto,,,text_write_error,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBESCCAT.wav,WEBCATAL.PAS:295 mensagem,"Escolha o catálogo de sua preferência com as setas, F1 ajuda",,,choose_catalog,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBEXECAT.wav,WEBTRAZ.PAS:1014 mensagem,Executor ativado,,som/Webvox/WBCANCEL.wav,external_open,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbfalapt.wav,WEBCONF.PAS:88 formCampoBool,Fala pontuação ? ,WEBCONF.PAS:88 pegaTextoMensagem,,configuração de FALANDOPONTUACAO,Evento ligado e reprodução disponível no catálogo
+som/Webvox/wbfim.wav,webvox.dpr:296 mensagem,Acesso à WEB terminado,,,exit,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbfimenv.wav,webMail.pas:255 mensagem,Fim do envio,,,mail_sent,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbfimfrm.wav,WEBLEIT.PAS:1190 mensagem,--- Fim do Formulário ---,,,form_end,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbfimlei.wav,,"Escolha: S - Sair, V - voltar para pagina anterior","webmsg.pas:183 define o texto em pegaTextoMensagem, sem chamada localizada",,Catálogo,"Pendente: evento ativo não confirmado, reprodução disponível no catálogo"
+som/Webvox/Wbfimpag.wav,WEBLEIT.PAS:1285 mensagem,Fim da pagina,,,page_end,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbfimtxt.wav,WEBLEIT.PAS:1862 mensagem,Fui para o fim do texto,,,last,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBFOIEXC.wav,WEBCATAL.PAS:236 mensagem, foi excluído,,,catalog_deleted,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbfoladi.wav,WEBBMARK.PAS:379 mensagem,Folhear ou adicionar ? ,,,browse_or_add,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbframes.wav,WEBLEIT.PAS:1153 mensagem,--- Partes divisórias desta página ---,,,frames,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBGZIP.wav,WEBTRAZ.PAS:470 mensagem,Descomprimindo com GZIP,,,Catálogo,"Evento legado identificado, reprodução disponível no catálogo"
+som/Webvox/WBGZIPNO.wav,WEBTRAZ.PAS:474 mensagem,GZIP não está instalado,,,Catálogo,"Evento legado identificado, reprodução disponível no catálogo"
+som/Webvox/Wbinfarq.wav,WEBTRAZ.PAS:726 mensagem,Informe o nome do arquivo a carregar,,,local_file,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBINFILE.wav,WEBLEIT.PAS:347 mensagem,"Campo de entrada, informe o nome do arquivo",,,file,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbinic.wav,webvox.dpr:75 mensagem | webvox.dpr:524 mensagem,WEBVOX - NCE/UFRJ - v.,webvox.dpr:68 pegaTextoMensagem,,start,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbinifrm.wav,WEBLEIT.PAS:1182 mensagem,--- Início do Formulário ---,,,form_start,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbinitxt.wav,WEBLEIT.PAS:1787 mensagem | WEBLEIT.PAS:1799 mensagem | WEBLEIT.PAS:1856 mensagem,Voltei ao início do texto,,,first,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbinpass.wav,WEBLEIT.PAS:389 mensagem,"Campo de senha, pode digitar",,,password,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbinrset.wav,WEBLEIT.PAS:284 mensagem,"Botão para limpar formulario, aperte S para limpar",,,reset,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbinsubm.wav,WEBLEIT.PAS:503 mensagem,"Botão de envio, aperte S para submeter",,,submit,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbintext.wav,WEBLEIT.PAS:345 mensagem,"Campo de entrada, pode editar, valor atual",,,edit,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBJACONS.wav,WEBBUSCA.PAS:249 mensagem,"Ok, as páginas já constam no diretório especificado",,,batch_complete,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBJAEXI1.wav,webGrava.pas:136 mensagem,O arquivo destino ,,,existing_file,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBJAEXI2.wav,webGrava.pas:140 mensagem, já existe.  Sobrescreve (S/N)? ,,,overwrite_file,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbjava.wav,WEBJAVA.PAS:177 mensagem | WEBLEIT.PAS:2434 mensagem,Simulando Java Script,,,Catálogo,"Evento legado identificado, reprodução disponível no catálogo"
+som/Webvox/WBLEALT.wav,WEBCONF.PAS:56 mensagem,Lendo com a síntese alternativa,,,voice_alternative,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBLEORIG.wav,WEBCONF.PAS:51 mensagem,Lendo com síntese original,,,voice_original,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbliga.wav,WEBLEIT.PAS:478 mensagem,Devo ligar ? ,,,select_radio,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbligado.wav,WEBLEIT.PAS:427 mensagem | WEBLEIT.PAS:474 mensagem, ligado. ,,,on,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wblinrem.wav,WEBLEIT.PAS:795 mensagem,Linha removida,,,line_removed,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBMANTPD.wav,WEBCARTA.PAS:227 mensagem,"Não existe nenhum item relacionado, terei de manter o padrão",,,mail_keep_default,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbmark.wav,WEBLEIT.PAS:674 mensagem, marcado,,,option_on,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbminftp.wav,WEBFTP.PAS:330 mensagem,Mini FTP ativado,,,ftp_start,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbmsgsrv.wav,WEBFTP.PAS:395 mensagem | WEBTRAZ.PAS:1217 mensagem,Mensagem do servidor,,,http_reply | ftp_reply,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbnaoach.wav,WEBBMARK.PAS:209 mensagem | WEBLEIT.PAS:1627 mensagem,Texto não encontrado após esta posição,,,find_missing,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbnaocar.wav,WEBBMARK.PAS:144 mensagem | WEBCARTA.PAS:269 mensagem | webGrava.pas:42 mensagem | webGrava.pas:102 mensagem | WEBLEIT.PAS:2923 mensagem | webvox.dpr:167 mensagem | webvox.dpr:225 mensagem | webvox.dpr:501 mensagem,Não existe página carregada,,,no_page,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbnaocon.wav,WEBFTP.PAS:394 mensagem | WEBTRAZ.PAS:1066 mensagem,Não consegui realizar a conexao,,,ftp_failed,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbnaodsp.wav,WEBJAVA.PAS:182 mensagem,Operação não disponível,,,Catálogo,"Evento legado identificado, reprodução disponível no catálogo"
+som/Webvox/Wbnaoexe.wav,WEBLEIT.PAS:1522 mensagem | WEBLEIT.PAS:2871 mensagem,Execução do programa trazido não foi possível,,,external_error,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBNAOGRA.wav,WEBBUSCA.PAS:254 mensagem,Não gravei página alguma,,,batch_nothing_saved,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbnaolev.wav,,Erro ao executar o programa leitor,,,reader_error,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbnaolnk.wav,WEBLEIT.PAS:1465 mensagem | WEBLEIT.PAS:1504 mensagem,Não há mais referencias nesta página,,,no_control,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbnaopag.wav,WEBTRAZ.PAS:1216 mensagem,Página não foi trazida,,,http_error,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbnaovol.wav,WEBTRAZ.PAS:1242 mensagem,"Não posso, estou na primeira página lida",,,no_back,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBNCRCAT.wav,WEBCATAL.PAS:374 mensagem,"Não posso criar mais catálogos, o número máximo é 25",,,Catálogo,"Evento legado identificado, reprodução disponível no catálogo"
+som/Webvox/Wbnivinf.wav,WEBCONF.PAS:90 formCampo,"Nível textual, resumido, normal ou detalhado ",WEBCONF.PAS:90 pegaTextoMensagem,,configuração de MODOFALA,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBNOMCAT.wav,WEBCATAL.PAS:151 mensagem,Qual será o nome deste novo catálogo ? ,,,catalog_name,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbnomgrv.wav,webGrava.pas:50 mensagem,Qual o nome do arquivo a gravar ? ,,,save_filename,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbok.wav,WEBBMARK.PAS:350 mensagem | WEBFTP.PAS:380 mensagem | webGrava.pas:84 mensagem | webGrava.pas:186 mensagem | WEBLEIT.PAS:812 mensagem | WEBLEIT.PAS:1655 mensagem | WEBTRAZ.PAS:831 mensagem | WEBTRAZ.PAS:1204 mensagem | webvox.dpr:335 mensagem,OK,WEBTRAZ.PAS:1206 pegaTextoMensagem,,ok,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBOKGRAV.wav,WEBBUSCA.PAS:180 mensagem | webGrava.pas:213 mensagem,"Ok, já gravei ",,,batch_first_saved,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBOPCA2.wav,WEBCATAL.PAS:100 mensagem,E  Edita Catálogo,,,catalog_help_edit,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBOPCANC.wav,WEBCARTA.PAS:293 mensagem | WEBCARTA.PAS:310 mensagem | WEBCARTA.PAS:333 mensagem | WEBCARTA.PAS:383 mensagem | WEBCARTA.PAS:410 mensagem,Operação cancelada,,,mail_cancel,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBOPCAT0.wav,WEBCATAL.PAS:97 mensagem,Opções nas teclas:,,,catalog_help,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBOPCAT1.wav,WEBCATAL.PAS:98 mensagem,A  Apaga Catálogo,,,catalog_help_delete,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBOPCAT2.wav,WEBCATAL.PAS:99 mensagem,C  Cria Catálogo,,,catalog_help_create,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBOPCAT3.wav,WEBCATAL.PAS:101 mensagem,T  Totaliza Catálogos,,,catalog_help_count,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBOPCAT8.wav,WEBCATAL.PAS:102 mensagem,ENTER  Carrega o Catálogo Selecionado,,,catalog_help_open,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBOPCAT9.wav,WEBCATAL.PAS:103 mensagem,SETAS  Caminham entre os Catálogos Existentes,,,catalog_help_arrows,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wboperr.wav,webvox.dpr:566 mensagem,"Opção inválida, aperte F1 para ajuda",,,menu_invalid,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBOPINVS.wav,WEBCATAL.PAS:419 mensagem,"Opção inválida, use as setas, F1 ajuda",,,catalog_invalid,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBORITXT.wav,WEBBUSCA.PAS:201 mensagem,Digite O para formato original ou T para texto,,,batch_format,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbpagalt.wav,,Buscando página alternativa,WEBTRAZ.PAS:1123 pegaTextoMensagem,,Catálogo,"Uso legado apenas como texto, reprodução disponível no catálogo"
+som/Webvox/Wbpaginc.wav,webGrava.pas:197 mensagem,Nome de página incompatível com este programa,,,Catálogo,"Evento legado identificado, reprodução disponível no catálogo"
+som/Webvox/Wbpagnao.wav,webvox.dpr:454 mensagem,Página não achada,,,load_error,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbpagtra.wav,WEBTRAZ.PAS:933 mensagem,Informe o nome da página a trazer (? ajuda),,,address,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbpgsegu.wav,,"Página segura, vou tentar processar sem segurança","webmsg.pas:432 define o texto em pegaTextoMensagem, sem chamada localizada",,Catálogo,"Pendente: evento ativo não confirmado, reprodução disponível no catálogo"
+som/Webvox/Wbpmarca.wav,WEBLEIT.PAS:431 mensagem,Deixa essa marca ? ,,,keep_checkmark,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbpodedi.wav,WEBLEIT.PAS:768 mensagem,"Pode editar, use ESC para sair",,,textarea_edit,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBPQUEM.wav,WEBCARTA.PAS:287 mensagem,Para quem você deseja enviar esta página ? ,,,mail_recipient,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbqualop.wav,webvox.dpr:467 mensagem,Qual sua opção ? ,,,menu_choice,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbqualtx.wav,WEBBMARK.PAS:185 mensagem | WEBLEIT.PAS:1602 mensagem,Qual o texto a buscar ? ,,,find_prompt,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbqueref.wav,WEBBUSCA.PAS:209 mensagem | webGrava.pas:76 mensagem | webvox.dpr:175 mensagem,Deseja referências listadas no texto ? ,,,ask_references,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbradio.wav,WEBLEIT.PAS:461 mensagem,Ítem único de seleção: ,,,radio,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbrecftp.wav,WEBFTP.PAS:358 mensagem | webGrava.pas:209 mensagem,Recebendo arquivo ,,,ftp_receive,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbrecint.wav,webCabec.pas:36 mensagem | WEBFTP.PAS:402 mensagem | WEBTRAZ.PAS:197 mensagem | WEBTRAZ.PAS:409 mensagem | WEBTRAZ.PAS:652 mensagem,Recepção interrompida,,,ftp_interrupted,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbregrav.wav,webGrava.pas:63 mensagem,"Arquivo existente.  Opções: limpar, adicionar ou desistir ? ",,,replace_or_append,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbrestad.wav,WEBLEIT.PAS:323 mensagem,Formulário recriado,,,form_reset,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBSAPALT.wav,WEBCONF.PAS:98 formCampoInt,Voz sapi da língua alternativa,WEBCONF.PAS:98 pegaTextoMensagem,,configuração de VOZSAPI,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbselloc.wav,WEBFTP.PAS:361 mensagem,Selecionando arquivo local,,,ftp_destination,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbselset.wav,WEBLEIT.PAS:600 mensagem,Selecione a opção desejada com as setas depois ENTER ou ESC,,,select,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbsembmk.wav,WEBBMARK.PAS:253 mensagem,Não foram registradas páginas seletas,,,empty_catalog,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBSEMCAT.wav,WEBCATAL.PAS:366 mensagem,"Não posso, não existe nenhum catálogo selecionado",,,catalog_no_selection,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbsempag.wav,WEBTRAZ.PAS:1296 mensagem,Não tenho página na memória,,,no_reload_page,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbsemult.wav,WEBLEIT.PAS:612 mensagem,Você pode marcar mais de uma seleção,,,multi_select,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbsenha.wav,WEBTRAZ.PAS:1169 mensagem,Informe sua senha  ,,,http_password,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBSETCNF.wav,WEBCONF.PAS:77 mensagem,"Use as setas, editore as configurações e depois tecle ESC",,,settings_open,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbsetler.wav,,"Use setas para ler, F1 ajuda","webmsg.pas:303 define o texto em pegaTextoMensagem, sem chamada localizada",,Catálogo,"Pendente: evento ativo não confirmado, reprodução disponível no catálogo"
+som/Webvox/Wbseuend.wav,WEBCARTA.PAS:326 mensagem | webMail.pas:318 mensagem,Seu endereço é: ,,,mail_sender,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBSN.wav,WEBCARTA.PAS:304 mensagem | WEBCARTA.PAS:328 mensagem, (S/N) : ,,,mail_yes_no,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbsohttp.wav,WEBTRAZ.PAS:1032 mensagem,Este programa só aceita páginas HTTP ou FTP,,,unsupported_protocol,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbsolet.wav,WEBLEIT.PAS:1359 mensagem,"Soletre ou edite com as setas, ESC termina",,,inspect_spell,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbsrvnao.wav,webMail.pas:152 mensagem,"Servidor não aceitou conexão, diagnóstico",,,mail_server_rejected,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbtipnao.wav,WEBCOMP.PAS:2560 mensagem | WEBLEIT.PAS:2858 mensagem,"Tipo não processavel, para armazenar use a funcao O",,,Catálogo,"Evento legado identificado, reprodução disponível no catálogo"
+som/Webvox/Wbtipo.wav,WEBLEIT.PAS:1352 mensagem,Tipo de Controle: ,,,inspect_type,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBTIPSAP.wav,WEBCONF.PAS:96 formCampoInt,Tipo SAPI (4 ou 5) da língua alternativa,WEBCONF.PAS:96 pegaTextoMensagem,,configuração de TIPOSAPI,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBTOMALT.wav,WEBCONF.PAS:102 formCampoInt,Tonalidade da língua alternativa,WEBCONF.PAS:102 pegaTextoMensagem,,configuração de TOMSAPI,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbtraapa.wav,WEBBUSCA.PAS:42 mensagem | WEBCARTA.PAS:116 mensagem | WEBCATAL.PAS:159 mensagem | WEBCOMP.PAS:2470 mensagem | webGrava.pas:156 mensagem | webvox.dpr:238 mensagem,Arquivo de trabalho foi apagado,,,source_unavailable,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbtrapag.wav,WEBLEIT.PAS:2953 mensagem,Trazendo página,WEBLEIT.PAS:2955 pegaTextoMensagem,,loading,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbuseset.wav,WEBBMARK.PAS:259 mensagem,"Use setas, G para ir a uma pagina, T para trazer, I para informar ou A para apagar",,,browse_catalog,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBVCNCRI.wav,WEBBUSCA.PAS:197 mensagem,Você não criou o arquivo de busca automática (buscador.ini),,,batch_missing,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBVELALT.wav,WEBCONF.PAS:100 formCampoInt,Velocidade da língua alternativa,WEBCONF.PAS:100 pegaTextoMensagem,,configuração de VELOCSAPI,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbvelfal.wav,WEBCONF.PAS:86 formCampoInt,"Velocidade de fala, de 1 a 5",WEBCONF.PAS:86 pegaTextoMensagem,,configuração de VELOCIDADE,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wbvolpag.wav,WEBTRAZ.PAS:1273 mensagem,Voltando à pagina anterior,,,back,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WBWEBVOX.wav,webvox.dpr:80 mensagem,WEBVOX,,,Catálogo,"Evento legado identificado, reprodução disponível no catálogo"
+som/Webvox/Wmsubmet.wav,WEBLEIT.PAS:510 mensagem,Submetendo formulário,,,form_submitting,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wvajun1.wav,WEBLEIT.PAS:1308 mensagem,Os comandos são:,,,ajuda de leitura,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wvajun10.wav,WEBLEIT.PAS:1323 mensagem,CTL PGDN      início e fim da página,,,help_control_page_down,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wvajun11.wav,WEBLEIT.PAS:1324 mensagem,HOME          detalha cláusula de HTML,,,Catálogo,"Evento legado identificado, reprodução disponível no catálogo"
+som/Webvox/Wvajun12.wav,WEBLEIT.PAS:1325 mensagem,F3            Le nome da página atual,,,help_address,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wvajun13.wav,WEBLEIT.PAS:1326 mensagem,F4            Configura,,,help_settings,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wvajun14.wav,WEBLEIT.PAS:1327 mensagem,F5            Busca texto (control F5 busca de novo),,,help_find,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wvajun15.wav,WEBLEIT.PAS:1328 mensagem,F6            Informa percentual lido da página,,,help_progress,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wvajun19.wav,WEBLEIT.PAS:1329 mensagem,ESC           termina leitura,,,help_leave_reading,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wvajun2.wav,WEBLEIT.PAS:1311 mensagem,CIMA e BAIXO  caminham e leem o texto,,,ajuda de leitura,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wvajun3.wav,WEBLEIT.PAS:1312 mensagem,DIREITA       pula para ler o proximo elo,,,ajuda de leitura,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wvajun4.wav,WEBLEIT.PAS:1314 mensagem,Espaço/CTLF1  leitura contínua,,,ajuda de leitura,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wvajun5.wav,WEBLEIT.PAS:1315 mensagem,ENTER         entra neste elo da página,,,ajuda de leitura,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wvajun6.wav,WEBLEIT.PAS:1316 mensagem,TAB           pula para ler o próximo elo,,,help_tab,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wvajun7.wav,WEBLEIT.PAS:1317 mensagem,BS            pula para ler o elo anterior,,,help_backspace,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wvajun8.wav,WEBLEIT.PAS:1321 mensagem,PGUP e PGDN   pula parágrafo,,,help_paragraphs,Evento ligado e reprodução disponível no catálogo
+som/Webvox/Wvajun9.wav,WEBLEIT.PAS:1322 mensagem,CTL PGUP      início e fim da página,,,help_control_page_up,Evento ligado e reprodução disponível no catálogo
+som/Webvox/WVCNVPDR.wav,WEBCARTA.PAS:215 mensagem,Deseja usar a conversão padrão ? (S/N): ,,,mail_default_conversion,Evento ligado e reprodução disponível no catálogo

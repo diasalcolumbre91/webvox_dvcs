@@ -1,0 +1,195 @@
+"""Ciclo de teclado e catálogo de sons da janela DVCS."""
+
+import time
+
+from sessao import location
+from transporte import BROWSER_PROMPTS, BrowserError
+
+
+REFRESH_INTERVAL = 0.65
+REFRESH_QUIET_PERIOD = 0.045
+MAX_REFRESH_DEFERRAL = 0.20
+
+
+class SoundCatalog:
+    def __init__(self, ui, player):
+        self.ui = ui
+        self.player = player
+
+    def __call__(self):
+        files = self.player.library.files
+        labels = [self.player.library.relative(path).removeprefix("som/") for path in files]
+        index = 0
+
+        def jump(current):
+            number = self.ui.edit(f"Número do som de 1 a {len(files)}.")
+            return int(number) - 1 if number and number.isdecimal() and 1 <= int(number) <= len(files) else current
+
+        self.ui.write("Catálogo de sons originais. G vai direto ao número do som.")
+        while (index := self.ui.choose("Sons originais", labels, index, number=jump)) is not None:
+            if not self.player.play(files[index], "catalog", interruptible=True):
+                self.ui.write("O Windows não conseguiu tocar este som.")
+
+
+class ReadingWindow:
+    def __init__(self, ui, commands, presentation, session, batch=None, files=None, media=None):
+        self.ui = ui
+        self.commands = commands
+        self.presentation = presentation
+        self.session = session
+        self.batch = batch
+        self.files = files
+        self.media = media
+        self.continuous = False
+        self.next_line = 0
+        self.next_refresh = 0
+        self.refresh_after_keys = 0
+        self.refresh_deadline = None
+        self.next_loading_click = 0
+
+    def run(self, address):
+        if address:
+            self.set_reading_mode(self.attempt(lambda: self.commands.open(address)))
+        if not self.commands.reading and self.session.navigation is None:
+            self.commands.menu()
+        pending_authentication = getattr(self.session.browser, "authentication_pending", lambda: False)
+        while True:
+            if pending_authentication() is True:
+                self.presentation.interrupt_audio()
+                self.ui.stop_speech()
+                self.attempt(lambda: self.authenticate(self.session.browser))
+                continue
+            if self.session.loading_link() is True and self.session.navigation_ready():
+                self.finish_navigation()
+                continue
+            key = self.ui.key(blocking=False)
+            now = time.monotonic()
+            if key in (b"\xde", b"\xdf"):
+                continue
+            if key is not None:
+                if self.commands.fast_navigation(key) is True:
+                    self.refresh_after_keys = now + REFRESH_QUIET_PERIOD
+                else:
+                    self.presentation.interrupt_audio()
+                    self.ui.stop_speech()
+                was_continuous = self.continuous
+                self.continuous = False
+                if was_continuous:
+                    self.ui.trace("reading_interrupted", item=self.session.cursor.current["id"],
+                                  text=self.session.cursor.current["text"], index=self.session.cursor.index)
+                if was_continuous and key in (b" ", self.ui.dvcs.CONTROL_F1):
+                    continue
+                result = self.attempt(lambda: self.commands.dispatch(key))
+                if result == "quit":
+                    break
+                self.set_reading_mode(result)
+            elif self.session.navigation_ready() is True:
+                self.finish_navigation()
+            elif self.ui.speak_navigation_text(now) is True:
+                continue
+            elif self.refresh_due(now):
+                self.attempt(self.refresh)
+            elif self.continuous and now >= self.next_line and not self.ui.speaking():
+                if self.ui.waiting() is True:
+                    continue
+                self.continuous = self.commands.move(1, continuous=True)
+                self.next_line = self.ui.deadline()
+            else:
+                if now >= self.next_loading_click and self.session.loading_page() is True:
+                    self.presentation.loading_click()
+                    self.next_loading_click = now + 0.35
+                if self.batch:
+                    self.batch.poll()
+                if self.files:
+                    self.files.poll()
+                if self.media:
+                    self.media.poll()
+                # Chamadas do DVCS podem ter transferido a mensagem do Windows para seu buffer.
+                if self.ui.waiting() is not True:
+                    self.ui.wait_input(2 if now < self.refresh_after_keys else 10)
+        self.presentation.notice("exit", "Acesso à Web terminado.")
+
+    def set_reading_mode(self, result):
+        self.continuous = result == "continuous"
+        self.next_line = self.ui.deadline()
+        if result == "loading":
+            self.next_loading_click = 0
+            self.refresh_deadline = None
+
+    def finish_navigation(self):
+        self.presentation.interrupt_audio()
+        self.set_reading_mode(self.attempt(self.commands.finish_navigation))
+
+    def refresh_due(self, now):
+        if self.session.navigation is not None or not self.session.cursor.page:
+            return False
+        if now < self.next_refresh and not self.session.observation_ready():
+            return False
+        if now >= self.refresh_after_keys:
+            return True
+        # As setas usam o mapa em memória. Dê prioridade à rajada sem deixar o mapa
+        # antigo indefinidamente quando uma tecla fica pressionada.
+        if self.refresh_deadline is None:
+            self.refresh_deadline = now + MAX_REFRESH_DEFERRAL
+            self.ui.trace("snapshot_deferred")
+        return now >= self.refresh_deadline
+
+    def refresh(self):
+        self.next_refresh = time.monotonic() + REFRESH_INTERVAL
+        self.refresh_deadline = None
+        before = self.session.cursor.page
+        if self.session.observe() is True and (result := self.commands.open_verification_when_ready()) is not None:
+            self.set_reading_mode(result)
+            return
+        if location(before) != location(self.session.cursor.page):
+            self.ui.stop_speech()
+            self.set_reading_mode(None)
+            if not self.commands.report_http_error() and self.commands.reading:
+                self.set_reading_mode(self.commands.resume())
+
+    def attempt(self, command):
+        try:
+            return command()
+        except BrowserError as error:
+            if error.code in BROWSER_PROMPTS:
+                browser = self.session.browser
+                try:
+                    if error.code == "authentication required":
+                        self.authenticate(browser)
+                    else:
+                        answer = self.ui.confirm("Diálogo da página. " + browser.alert() +
+                                                 " S confirma e N cancela.")
+                        browser.answer_alert(answer)
+                    if self.session.resume_after_dialog() is True:
+                        return "loading"
+                    if error.code == "authentication required":
+                        self.next_refresh = 0
+                    else:
+                        self.session.refresh(observe_navigation=True)
+                    return None
+                except BrowserError as alert_error:
+                    self.session.cancel_navigation()
+                    error = alert_error
+            self.ui.write("Navegador: " + str(error))
+            return None
+
+    def authenticate(self, browser):
+        request = browser.authentication()
+        self.presentation.notice("http_authentication_rejected" if request["rejected"] else "http_authentication",
+                                 "Autenticação não foi aceita." if request["rejected"] else
+                                 "O servidor solicitou autenticação.")
+        origin = request["origin"]
+        self.ui.write(("Autenticação para o proxy " if request.get("proxy") else "Autenticação para ") + origin)
+        if origin.startswith("http://"):
+            self.ui.write("A conexão usa HTTP sem criptografia.")
+        self.presentation.player.notice("http_account")
+        account = self.ui.edit("Conta. Enter confirma e Escape cancela.")
+        password = None
+        if account:
+            self.presentation.player.notice("http_password")
+            password = self.ui.password()
+        if password:
+            browser.answer_authentication(request["id"], account, password)
+        else:
+            browser.answer_authentication(request["id"])
+            self.presentation.notice("cancel", "Autenticação cancelada.")

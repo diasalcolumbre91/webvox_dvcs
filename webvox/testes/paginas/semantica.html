@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Estados e conteúdo semântico</title>
+<style>
+  .invisivel { visibility: hidden; }
+  .invisivel strong { visibility: visible; }
+  .omitido { content-visibility: hidden; }
+</style>
+<main>
+  Texto dentro de <span>uma linha</span>.
+  <div inert>Oculto inerte</div>
+  <div aria-hidden="true">Oculto do leitor</div>
+  <div class="omitido">Oculto por CSS</div>
+  <div class="invisivel">Oculto por visibilidade <strong>Exceção visível</strong></div>
+  <h2>Cabeçalho com <a href="#fim" accesskey="A h"><img alt="Elo com imagem"></a></h2>
+  <h2>Cabeçalho com <span role="link" tabindex="0">Elo ARIA no título</span></h2>
+  <p role="heading">Título com papel ARIA</p>
+  <div role="link" tabindex="0" aria-label="Elo ARIA"></div>
+  <div role="link" tabindex="0"></div>
+  <img id="foto" aria-label="Fotografia">
+  <img usemap="#local" width="20" height="20" alt="Mapa clicável">
+  <map name="local"><area href="#fim" accesskey="a m 1 aa" shape="rect" coords="0,0,20,20" alt="Elo do mapa"></map>
+  <map name="sem-imagem"><area href="#fim" alt="Oculto sem imagem associada"></map>
+  <img alt="">
+  <hr>
+  <iframe title="Quadro de exemplo" srcdoc="<p>Interior do quadro</p>"></iframe>
+  <details><summary>Resumo fechado</summary><p>Oculto pelo resumo</p></details>
+  <details open><summary>Resumo aberto</summary><p>Conteúdo expandido</p></details>
+  <form>
+    <span id="rotulo">Rótulo de texto</span>
+    <input id="usado" aria-labelledby="rotulo" readonly value="Somente leitura">
+    <input id="interno" type="hidden" value="Oculto por tipo">
+    <textarea aria-label="Biografia"></textarea>
+    <textarea role="combobox" name="q" aria-label="Pesquisar"></textarea>
+    <input type="radio" name="frequencia" aria-label="Diária" checked>
+    <input type="password" placeholder="Código secreto" value="NUNCA_NA_LEITURA">
+    <input type="file" name="anexo">
+    <input type="submit" value="Enviar alternativa">
+    <input type="reset">
+    <input type="image" alt="Enviar com imagem">
+    <input title="Alternativa de título">
+    <div contenteditable="true" aria-label="Editor de texto">Editável.</div>
+    <button disabled>Indisponível</button>
+    <span role="button" tabindex="0">Botão personalizado</span>
+    <span role="switch" aria-checked="true" tabindex="0">Chave ARIA</span>
+    <select multiple aria-label="Itens"><optgroup label="Opções">
+      <option selected>A</option><option disabled>B</option>
+    </optgroup></select>
+  </form>
+  <div id="shadow"><span slot="given">Texto de slot</span></div>
+  <p id="fim">Fim do conteúdo</p>
+</main>
+<script>
+  document.getElementById("shadow").attachShadow({ mode: "open" }).innerHTML =
+    '<p><slot name="given"></slot></p><p><slot name="missing">Texto alternativo do slot</slot></p>';
+</script>
+</html>

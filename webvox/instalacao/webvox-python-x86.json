@@ -1,0 +1,8 @@
+{
+    "version": "3.15.2",
+    "description": "CPython de 32 bits para o modulo nativo DVCS do Webvox",
+    "homepage": "https://www.python.org/",
+    "license": "Python-2.0",
+    "url": "https://www.python.org/ftp/python/3.15.2/python-3.15.2-embed-win32.zip",
+    "hash": "8d20269d378040117c9cec11d1ad6c6d17c6b77774424955ee180a0f49c6b41e"
+}

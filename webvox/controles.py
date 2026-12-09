@@ -1,0 +1,164 @@
+"""Ativação de controles e edição usando a janela DVCS."""
+
+from functools import partial
+from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+
+DEFAULT_SEARCH = "https://html.duckduckgo.com/html/?kl=br-pt"
+INLINE_INPUTS = frozenset({"text", "search", "url", "email", "tel", "password", "file", "number", "date",
+                           "time", "datetime-local", "month", "week", "color", "range"})
+
+
+def inline_input(item):
+    return (item["kind"] == "edit" and (item.get("inputType") in INLINE_INPUTS or item.get("inlineSearch"))
+            and not item.get("disabled") and not item.get("readOnly"))
+
+
+def multiline_input(item):
+    return item.get("inputType") == "textarea" and not item.get("inlineSearch")
+
+
+def submit_button(item):
+    return item["kind"] == "button" and item.get("inputType") in {"submit", "image"} and not item.get("disabled")
+
+
+def reset_button(item):
+    return item["kind"] == "button" and item.get("inputType") == "reset" and not item.get("disabled")
+
+
+def editable_form_toggle(item):
+    return (item["kind"] == "toggle" and item.get("htmlTag") == "INPUT"
+            and item.get("inputType") in {"checkbox", "radio"} and not item.get("disabled") and not item.get("readOnly"))
+
+
+def awaits_toggle_choice(item):
+    return editable_form_toggle(item) and (item["inputType"] == "checkbox" or not item["checked"])
+
+
+def page_address(value):
+    value = value.strip()
+    if value.lower().startswith("mailto:"):
+        return value
+    candidate = Path(value).expanduser()
+    if candidate.is_absolute() and candidate.is_file():
+        return candidate.resolve().as_uri()
+    if "://" not in value:
+        host = value.split("/", 1)[0].split(":", 1)[0]
+        protocol = "http" if host.casefold() in {"localhost", "127.0.0.1"} else "https"
+        return f"{protocol}://{value}"
+    return value
+
+
+def is_address(value):
+    value = value.strip()
+    compact = not any(char.isspace() for char in value)
+    return ("://" in value or value.lower().startswith("mailto:") or Path(value).is_absolute() or
+            value.casefold() == "localhost" or (compact and any(mark in value for mark in (".", ":", "/", "\\"))))
+
+
+def address_or_search(value, provider=DEFAULT_SEARCH):
+    value = value.strip()
+    if is_address(value):
+        return page_address(value)
+    parts = urlsplit(provider)
+    if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username is not None:
+        raise ValueError("Configure o buscador com um endereço HTTP ou HTTPS.")
+    parameters = [(key, text) for key, text in parse_qsl(parts.query, keep_blank_values=True) if key != "q"]
+    parameters.append(("q", value))
+    return urlunsplit(parts._replace(query=urlencode(parameters)))
+
+
+class ControlActions:
+    def __init__(self, browser, ui, presentation, resources=None):
+        self.browser = browser
+        self.ui = ui
+        self.presentation = presentation
+        self.resources = resources
+
+    def activate(self, item, submit=None, *, confirmed=False, checked=None):
+        if item.get("disabled") or item.get("readOnly"):
+            self.ui.write("Controle indisponível para alteração.")
+            return False
+        kind = item["kind"]
+        if kind == "edit":
+            return self._edit(item)
+        if kind == "select":
+            return self._select(item)
+        if kind == "frame":
+            return self._perform(partial(self.browser.enter_frame, item), submit)
+        if kind == "link" and self.resources and self.resources.handle(item.get("href", "")):
+            return False
+        if kind == "link":
+            return self._perform(partial(self.browser.activate_link, item), submit)
+        if checked is not None and editable_form_toggle(item):
+            return self._perform(partial(self.browser.set_toggle, item, checked), submit)
+        if kind in {"button", "toggle"}:
+            if kind == "button":
+                if submit_button(item) and not confirmed:
+                    self.presentation.submit_prompt()
+                    return False
+                if reset_button(item) and not confirmed:
+                    self.presentation.reset_prompt()
+                    return False
+            action = self.browser.submit if submit_button(item) else self.browser.click
+            return self._perform(partial(action, item), submit)
+        self.ui.write("Este item é apenas para leitura.")
+        return False
+
+    @staticmethod
+    def _perform(action, submit):
+        if submit:
+            submit(action)
+            return "loading"
+        action()
+        return True
+
+    def open_external(self, item):
+        if item["kind"] in {"link", "frame"} and not item.get("disabled") and self.resources:
+            self.resources.open_external(item.get("href", ""))
+        else:
+            self.ui.write("Selecione um elo ou quadro para abrir fora do Webvox.")
+
+    def _edit(self, item):
+        input_type = item["inputType"]
+        if input_type == "password":
+            value = self.ui.password()
+            if not value:
+                return False
+        elif multiline_input(item):
+            self.presentation.notice("textarea_edit", f"{item['text']}. Pode editar. Escape conclui.")
+            value = self.ui.edit_textarea(item["value"], self._line_removed)
+            if value == item["value"]:
+                return False
+        else:
+            value = self.ui.edit(f"{item['text']}. Enter confirma e Escape cancela.", item["value"], navigate=True)
+            if value is None:
+                return False
+        self.browser.edit(item, value)
+        if input_type == "password":
+            self.ui.write("Senha preenchida.")
+        else:
+            self.ui.write("Campo atualizado.")
+        return True
+
+    def _line_removed(self):
+        self.presentation.notice("line_removed", "Linha removida.")
+
+    def _select(self, item):
+        choices = item["choices"]
+        self.presentation.player.notice("select")
+        if item["multiple"]:
+            self.presentation.notice("multi_select", "Seleção múltipla. Use Enter para marcar ou desmarcar uma opção.")
+        start = next((i for i, choice in enumerate(choices) if choice["selected"]), 0)
+        index = self.ui.choose(
+            item["text"], [choice["text"] + (" (marcado)" if choice["selected"] else "") for choice in choices],
+            start, limit=lambda i: not choices[i]["disabled"],
+        )
+        if index is None:
+            return False
+        self.browser.select(choices[index])
+        marked = not (item["multiple"] and choices[index]["selected"])
+        self.presentation.notice("option_on" if marked else "option_off", "Marcado." if marked else "Desmarcado.")
+        return True
+

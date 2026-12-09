@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Formulário dinâmico de teste</title>
+<main>
+  <h1>Cadastro de demonstração</h1>
+  <p id="status" role="status">Aguardando edição.</p>
+  <form aria-label="Cadastro">
+    <label for="nome">Nome</label>
+    <input id="nome" name="nome" required>
+    <label for="sigilo">Senha</label>
+    <input id="sigilo" name="sigilo" type="password">
+    <label for="aviso">Ativar aviso</label>
+    <input id="aviso" name="aviso" type="checkbox">
+    <label for="categoria">Categoria</label>
+    <select id="categoria" name="categoria">
+      <option>Primeira</option>
+      <option>Segunda</option>
+    </select>
+    <button id="enviar">Enviar cadastro</button>
+    <button type="reset">Limpar</button>
+  </form>
+  <button type="button" id="inserir">Inserir texto antes do cadastro</button>
+  <button type="button" id="recriar">Recriar botão</button>
+  <a href="inicio.html" target="_blank">Abrir estática em nova aba</a>
+</main>
+<script>
+  const status = document.querySelector('#status');
+  const form = document.querySelector('form');
+  form.addEventListener('input', () => status.textContent = 'Formulário em edição.');
+  form.addEventListener('submit', event => {
+      event.preventDefault();
+      const nome = document.querySelector('#nome').value;
+      status.textContent = 'Cadastro de ' + nome + ' confirmado pelo JavaScript.';
+  });
+  document.querySelector('#inserir').onclick = () => {
+      const paragraph = document.createElement('p');
+      paragraph.textContent = 'Novo parágrafo antes do cadastro.';
+      form.before(paragraph);
+  };
+  function newButton() {
+      const old = document.querySelector('#recriar');
+      const copy = old.cloneNode(true);
+      old.replaceWith(copy);
+      copy.onclick = newButton;
+  }
+  document.querySelector('#recriar').onclick = newButton;
+</script>
+</html>

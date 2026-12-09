@@ -1,0 +1,3 @@
+*.wav binary
+/webvox/config/*.ini -text
+/webvox/vendor/dvcs/** -text

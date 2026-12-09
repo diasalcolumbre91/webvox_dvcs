@@ -4,5 +4,4 @@ Webvox é um navegador falado para Windows que usa o DVCS e preserva a navegaç�
 
 - [Instalação, compilação e teclas do Webvox](webvox/README.md)
 - [Requisitos da migração](requisitos.txt)
-- [Status do projeto](webvox/status.txt)
 - [Testes e cobertura](webvox/docs/validacao.md)

@@ -127,7 +127,7 @@ def assemble(stage, go, archives, webview_sdk):
     stage.mkdir()
     for directory in ("config", "som", "docs"):
         copytree(ROOT / directory, stage / directory)
-    for name in ("README.md", "status.txt", "pagina.js", "midia.js"):
+    for name in ("README.md", "pagina.js", "midia.js"):
         copy2(ROOT / name, stage)
     copy_runtime(stage)
     compile_app(stage)

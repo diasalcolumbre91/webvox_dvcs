@@ -143,6 +143,5 @@ O catálogo inicial vem do Webvox 6.4. Para trazer sua lista antiga, escolha **I
 - [Relação de cada WAV com o código ou perfil original](docs/mapa-sons.csv)
 - [Resultado individual de integridade, decodificação e reprodução](docs/teste-sons.csv)
 - [Comandos e resultados dos testes](docs/validacao.md)
-- [Histórico da implementação](status.txt)
 
 O pacote inclui o DVCS v0.3 original, a licença e os fontes publicados na versão. As gravações de áudio vieram do ZIP oficial do Webvox 6.4. [DVCS v0.3](https://github.com/thgcode/dvcs/releases/tag/v0.3) · [Pacote oficial do Webvox](https://intervox.nce.ufrj.br/dosvox/upgrade/download/webvox.zip)

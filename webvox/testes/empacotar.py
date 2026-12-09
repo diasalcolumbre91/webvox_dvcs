@@ -13,7 +13,6 @@ import subprocess
 import sys
 from tempfile import NamedTemporaryFile, TemporaryDirectory, mkdtemp
 from urllib.request import urlopen
-from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 
@@ -180,33 +179,22 @@ def publish(stage, installer, archive):
     new = []
     try:
         for path in previous:
-            try:
-                path.rename(backup / path.name)
-            except PermissionError as error:
-                if error.winerror not in (5, 32):
-                    raise
-                # O Windows impede mover uma distribuição em uso. Publique ao lado dela.
-                suffix = uuid4().hex[:8]
-                if path == portable:
-                    portable = DIST / f"Webvox-atualizado-{suffix}"
-                elif path == executable:
-                    executable = DIST / f"Webvox-Setup-{suffix}.exe"
-                elif path == zip_target:
-                    zip_target = DIST / f"Webvox-portatil-x86-{suffix}.zip"
-                print(f"O Windows reteve a distribuição anterior em {path}.", flush=True)
-            else:
-                moved.append(path)
+            path.rename(backup / path.name)
+            moved.append(path)
         for source, target in ((stage, portable), (installer, executable), (archive, zip_target)):
             source.rename(target)
             new.append((source, target))
         installer_digest = digest(executable)
-    except OSError:
+    except OSError as error:
         for source, target in reversed(new):
             target.rename(source)
         for path in reversed(moved):
             (backup / path.name).rename(path)
         if backup is not None:
             backup.rmdir()
+        if isinstance(error, PermissionError):
+            print(f"O Windows reteve {error.filename}. Feche o executável ou libere a pasta dist para publicar.",
+                  flush=True)
         raise
     if backup is not None:
         try:

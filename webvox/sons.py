@@ -185,6 +185,7 @@ class SoundPlayer:
                     self._link_cue(path)
             except (OSError, ValueError, wave.Error):
                 continue
+        self.queue.prepare(*self.link_cues.values(), self.beep_samples, *(data for data, _ in self.samples.values()))
 
     def play(self, path, event, interruptible=False):
         flags = winsound.SND_FILENAME | winsound.SND_NODEFAULT

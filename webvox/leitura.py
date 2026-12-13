@@ -74,6 +74,19 @@ class ReadingCursor:
         while item := reader.move(1):
             yield item["text"]
 
+    def peek(self, direction, kinds=None):
+        return copy(self).move(direction, kinds)
+
+    def following_lines(self, spoken):
+        """Percorre o texto seguinte sem mover a seleção nem atravessar um formulário."""
+        if not self.page or self.current["text"] != spoken:
+            return
+        reader = copy(self)
+        while following := reader.move(1):
+            if following["kind"] not in {"text", "heading", "link", "image"}:
+                return
+            yield following["text"]
+
     @property
     def current(self):
         if not self.page:
@@ -109,6 +122,9 @@ class ReadingCursor:
 
     def _match(self, previous, old_index, same_document=True):
         items = self.page["items"]
+        field = "id" if same_document else "key"
+        if old_index < len(items) and items[old_index][field] == previous[field]:
+            return old_index
         if same_document:
             exact = next((i for i, item in enumerate(items) if item["id"] == previous["id"]), None)
             if exact is not None:

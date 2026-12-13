@@ -13,7 +13,7 @@ import subprocess
 from tempfile import mkdtemp
 from unicodedata import combining, normalize
 
-from preferencias import editor_command
+from preferencias import editor_command, home_page
 
 
 DEFAULT_CATALOG = "Páginas selecionadas"
@@ -554,14 +554,20 @@ class BookmarkMenu:
 
     def set_preferred(self, page):
         self.presentation.player.notice("preferred_address")
-        value = self.ui.edit("Edite o endereço preferido. Deixe vazio para limpar.",
-                             page["url"] if page else self.preferred())
-        if value is not None:
-            try:
-                self.store.set_preferred(value.strip())
-                self.presentation.notice("ok", "Endereço preferido gravado.")
-            except (OSError, sqlite3.Error, UnicodeError) as error:
-                self._error(error)
+        initial = page["url"] if page else home_page(self.ui.dvcs.sintAmbiente) or self.preferred()
+        value = self.ui.edit("Edite a página inicial. Deixe vazio para iniciar pelo menu.", initial)
+        if value is None:
+            return False
+        address = value.strip()
+        if not self.ui.save_home_page(address):
+            return False
+        try:
+            self.store.set_preferred(address)
+        except (OSError, sqlite3.Error, UnicodeError):
+            self.ui.write("Página inicial salva. Não consegui atualizar a sugestão de endereço.")
+        else:
+            self.presentation.notice("ok", "Página inicial gravada." if address else "Página inicial removida.")
+        return True
 
     def open(self, page, navigate, *, manage=False):
         try:

@@ -1,16 +1,19 @@
 """Verifica os contratos do adaptador WebView2 sem depender de um site público."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from time import monotonic
 from unittest import TestCase, main
 from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from transporte import BrowserError
 from arquivos_web import WebViewDownloads
+from sessao import ReadingSession
 from webview2 import WebViewBrowser, WebViewProcess
 
 
@@ -22,6 +25,7 @@ class TransportTests(TestCase):
             """
 import json
 import sys
+import time
 
 sys.stdin.reconfigure(encoding="utf-8")
 sys.stdout.reconfigure(encoding="utf-8")
@@ -31,6 +35,8 @@ for line in sys.stdin:
     reply = {"id": request["id"]}
     if method == "silence":
         continue
+    if method == "slow":
+        time.sleep(1)
     if method == "exit":
         break
     if method == "broken":
@@ -72,6 +78,13 @@ for line in sys.stdin:
         with self.assertRaisesRegex(BrowserError, "foi encerrada"):
             self.driver.request("normal")
 
+    def test_large_replies_preserve_order_and_yield_during_json_decoding(self):
+        values = [{"name": "Notícia " + str(i), "value": "ç" * 64} for i in range(2000)]
+        with patch("canal_webview2.sleep") as release:
+            self.assertEqual(values, self.driver.request("normal", body=values))
+        self.assertGreaterEqual(release.call_count, 10)
+        release.assert_called_with(0.00005)
+
     def test_close_terminates_unresponsive_process(self):
         self.driver.close()
         process = Mock()
@@ -82,6 +95,31 @@ for line in sys.stdin:
             self.driver.close()
             process.terminate.assert_called_once()
         self.driver.process.poll.return_value = 0
+
+    def test_deadline_includes_pipe_write_and_late_responses_do_not_replace_the_next_one(self):
+        self.driver.request("normal", body="pronto")
+        with self.assertRaisesRegex(BrowserError, "Tempo de resposta"):
+            self.driver.request("slow", timeout=.1)
+        started = monotonic()
+        with self.assertRaisesRegex(BrowserError, "Tempo de resposta"):
+            self.driver.request("normal", body="a" * 524288, timeout=.1)
+        self.assertLess(monotonic() - started, .4)
+        self.assertEqual("fim", self.driver.request("normal", body="fim"))
+
+    def test_deadline_includes_busy_channel_and_shutdown_unblocks_caller(self):
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            response = worker.submit(self.driver.request, "silence", timeout=12)
+            from windows_gui import wait_for
+            wait_for(self.driver.lock.locked)
+            started = monotonic()
+            with self.assertRaisesRegex(BrowserError, "Tempo de resposta"):
+                self.driver.request("normal", timeout=.05)
+            self.assertLess(monotonic() - started, .3)
+            self.driver.close()
+            with self.assertRaises(BrowserError):
+                response.result(timeout=1)
+        self.assertFalse(self.driver.writer.is_alive())
+        self.assertFalse(self.driver.reader.is_alive())
 
 
 class BrowserTests(TestCase):
@@ -113,9 +151,8 @@ class BrowserTests(TestCase):
         self.browser.navigate("https://www.google.com/")
         self.browser.reload()
         self.browser.back()
-        self.browser.show_window()
         self.driver.request.assert_has_calls([
-            call("navigate", url="https://www.google.com/"), call("reload"), call("back"), call("show"),
+            call("navigate", url="https://www.google.com/"), call("reload"), call("back"),
         ])
         with self.assertRaisesRegex(BrowserError, "inválido"):
             self.browser.navigate("https://[")
@@ -128,14 +165,173 @@ class BrowserTests(TestCase):
         self.browser.navigate("https://www.google.com/")
 
     def test_initialization_failures_close_host(self):
-        for reply in ({}, BrowserError("host indisponível")):
+        for reply in ({}, BrowserError("host indisponível"), OSError("conexão encerrada")):
             if isinstance(reply, Exception):
                 self.driver.request.side_effect = reply
             else:
                 self.driver.request.return_value = reply
             with self.assertRaises(BrowserError):
                 WebViewBrowser("host", "perfil")
-        self.assertEqual(2, self.driver.close.call_count)
+        self.assertEqual(3, self.driver.close.call_count)
+
+    def test_shutdown_during_handshake_does_not_reinstall_the_host(self):
+        fresh = self.factory.return_value = Mock()
+        def shutdown(*args, **options):
+            self.browser.close()
+            return {"version": "159"}
+        fresh.request.side_effect = shutdown
+        with self.assertRaisesRegex(BrowserError, "encerrado"):
+            self.browser.driver.connect()
+        self.assertFalse(self.browser.driver.connected)
+        fresh.close.assert_called_once()
+        self.assertEqual(1, self.browser.driver.generation)
+
+    def test_reopen_only_on_dead_process_with_same_profile_and_configuration(self):
+        from carregamento import PageTransfer
+        transfer = PageTransfer("https://example.test/", True)
+        replacement = Mock()
+        self.factory.return_value = replacement
+        for code in ("browser process failed", "transport closed"):
+            self.driver.request.side_effect = BrowserError("morreu", code)
+            replacement.request.side_effect = [{"version": "159"}, {"status": 200}]
+            self.browser.navigate("https://example.test/", transfer=transfer)
+            self.factory.assert_called_with("host", "perfil")
+            self.assertEqual([call("init"), call("transfer", url="https://example.test/")],
+                             replacement.request.call_args_list[-2:])
+            self.driver = replacement
+            replacement = self.factory.return_value = Mock()
+        self.driver.request.side_effect = BrowserError("rede", "navigation failed")
+        with self.assertRaisesRegex(BrowserError, "rede"):
+            self.browser.navigate("https://example.test/")
+        replacement.request.assert_not_called()
+
+    def test_recover_reader_position_and_history_without_repeating_actions(self):
+        def document(name, *labels):
+            return {"document": name, "url": f"https://example.test/{name}", "version": name,
+                    "items": [dict(id=label, key=label, text=label) for label in labels]}
+
+        old = document("old", "Origem", "Elo")
+        current = document("page", "Início", "Linha")
+        new = dict(document("page", "Início", "Nova", "Linha"), document="restaurado")
+        session = ReadingSession(self.browser, Mock())
+        self.driver.request.side_effect = [old, current, BrowserError("fechado", "renderer exited")]
+        session.refresh()
+        session.cursor.move(1)
+        session.refresh(observe_navigation=True)
+        session.cursor.move(1)
+        replacement = self.factory.return_value = Mock()
+        replacement.request.side_effect = [{"version": "159"}, {}, new, {}, old]
+        session.apply(self.browser.snapshot(since="page"), observe_navigation=True)
+        self.assertEqual(2, session.cursor.index)
+        self.assertEqual("Linha", session.cursor.current["text"])
+        self.assertEqual(1, len(session.history))
+        session.trace.assert_any_call("browser_recovered", reason="renderer exited", restored=True)
+        self.assertTrue(session.back())
+        self.assertEqual("Elo", session.cursor.current["text"])
+        self.assertEqual(["init", "navigate", "snapshot", "navigate", "snapshot"],
+                         [step.args[0] for step in replacement.request.call_args_list])
+        self.assertIn("webvox.reader", replacement.request.call_args_list[2].kwargs["script"])
+        self.assertNotIn("script", replacement.request.call_args_list[4].kwargs)
+        replacement.request.assert_any_call("navigate", url=old["url"])
+        self.driver.close.assert_called_once()
+
+    def test_transient_delay_does_not_discard_the_page_and_permanent_failure_is_bounded(self):
+        page = {"url": "https://example.test/", "version": "v1"}
+        slow = BrowserError("ocupado", "timeout")
+        self.driver.request.side_effect = [page, slow, None, slow, slow, slow]
+        self.browser.snapshot()
+        with self.assertRaises(BrowserError):
+            self.browser.snapshot(since="v1")
+        self.assertIsNone(self.browser.snapshot(since="v1"))
+        self.assertTrue(self.driver.request.call_args.kwargs["observing"])
+        for _ in range(2):
+            with self.assertRaises(BrowserError) as failure:
+                self.browser.snapshot(since="v1")
+            self.assertEqual("transport timeout", failure.exception.code)
+        self.assertEqual(1, self.factory.call_count)
+        replacement = self.factory.return_value = Mock()
+        replacement.request.side_effect = [{"version": "158"}, {}, page, BrowserError("fim", "transport closed")]
+        self.assertEqual("timeout", self.browser.snapshot(since="v1")["recovered"])
+        self.assertIsNone(self.browser.snapshot(since="v1"))
+        self.assertEqual(2, self.factory.call_count)
+        replacement.request.side_effect = [None, BrowserError("fim", "transport closed")]
+        self.assertIsNone(self.browser.snapshot(since="v1"))
+        fresh = self.factory.return_value = Mock()
+        fresh.request.side_effect = [{"version": "159"}, {}, page]
+        self.assertEqual("transport closed", self.browser.snapshot(since="v1")["recovered"])
+        self.assertEqual(3, self.factory.call_count)
+
+    def test_discard_unresponsive_host_only_when_cancellation_cannot_get_through(self):
+        self.driver.request.side_effect = BrowserError("erro", "invalid request")
+        with self.assertRaisesRegex(BrowserError, "erro"):
+            self.browser.stop_loading()
+        self.driver.close.assert_not_called()
+        self.driver.request.side_effect = BrowserError("travado", "transport timeout")
+        self.assertTrue(self.browser.stop_loading())
+        self.assertFalse(self.browser.driver.connected)
+        self.driver.close.assert_called_once()
+        fresh = self.factory.return_value = Mock()
+        fresh.request.side_effect = [{"version": "158"}, {}]
+        self.browser.navigate("https://example.test/origem")
+        self.assertEqual([call("init"), call("navigate", url="https://example.test/origem")],
+                         fresh.request.call_args_list)
+
+    def test_explicit_cancellation_does_not_repeat_a_partially_sent_address(self):
+        def aborted(*args, **kwargs):
+            self.browser.driver.disconnect()
+            raise BrowserError("interrompido", "transport closed")
+        self.driver.request.side_effect = aborted
+        with self.assertRaisesRegex(BrowserError, "interrompido"):
+            self.browser.navigate("https://example.test/destino")
+        self.factory.assert_called_once()
+
+    def test_recovery_lost_frame_and_download_do_not_lock_the_keyboard(self):
+        inbox = WebViewDownloads(Path("downloads"))
+        inbox.collect([{"state": "started", "id": "1", "name": "Arquivo", "mime": None}])
+        self.browser.downloads = inbox
+        pending = inbox.current
+        page = {"url": "https://example.test/", "items": [], "version": "1"}
+        self.driver.request.side_effect = [page, [], {"value": 0}, 1, BrowserError("fim", "transport closed")]
+        self.browser.snapshot()
+        self.browser.enter_frame(self.item)
+        self.driver.request.side_effect = [BrowserError("fim", "transport closed"), {"version": "1"}, {},
+                                           page, [], page, []]
+        recovered = self.browser.snapshot(since="frame")
+        self.assertEqual("transport closed", recovered["recovered"])
+        self.assertEqual((), recovered["frames"])
+        self.assertTrue(pending.finished)
+        self.assertIsNone(inbox.current)
+
+    def test_reload_and_navigation_after_repeated_timeouts(self):
+        address = "https://example.test/"
+        self.driver.request.side_effect = [{"url": address}, BrowserError("fim", "transport closed"),
+                                           {"version": "158"}, {}]
+        self.browser.snapshot()
+        self.browser.reload()
+        self.driver.request.assert_called_with("navigate", url=address)
+        for operation in (self.browser.reload, lambda: self.browser.navigate(address)):
+            self.driver.request.side_effect = [BrowserError("tempo", "timeout"), BrowserError("tempo", "timeout"),
+                                               {"version": "158"}, {}]
+            for _ in range(2):
+                with self.assertRaises(BrowserError):
+                    self.browser.snapshot(since="v")
+            operation()
+            self.driver.request.assert_called_with("navigate", url=address)
+
+    def test_broken_transport_does_not_replay_click_or_reopen_after_close(self):
+        self.driver.request.side_effect = BrowserError("fim", "transport closed")
+        with self.assertRaises(BrowserError):
+            self.browser.click(self.item)
+        with self.assertRaises(BrowserError):
+            self.browser.snapshot(since="first")
+        self.factory.assert_called_once()
+        self.factory.side_effect = FileNotFoundError("sem conector")
+        with self.assertRaisesRegex(BrowserError, "iniciar o conector"):
+            self.browser.navigate("https://example.test/")
+        self.browser.close()
+        with self.assertRaisesRegex(BrowserError, "encerrada"):
+            self.browser.navigate("https://example.test/")
+        self.assertEqual(2, self.factory.call_count)
 
     def test_media_sends_the_script_and_arguments_using_the_native_command(self):
         self.driver.request.return_value = {"status": "paused"}
@@ -163,12 +359,33 @@ class BrowserTests(TestCase):
         self.assertEqual("webview2", page["tab"])
         self.assertEqual((), page["frames"])
         self.assertIsNone(self.browser.snapshot(since="versão 2"))
-        script = self.driver.request.call_args.kwargs["script"]
+        script = self.driver.request.call_args_list[-3].kwargs["script"]
         self.assertIn("webvox.reader", script)
-        self.assertIn('["vers\\u00e3o 2"]', script)
+        self.assertNotIn("script", self.driver.request.call_args.kwargs)
+        self.assertEqual(["versão 2", True], self.driver.request.call_args.kwargs["parameters"])
         with patch("webview2.monotonic", side_effect=[0, 26]):
             with self.assertRaisesRegex(BrowserError, "ainda não está pronto"):
                 self.browser.snapshot()
+
+    def test_partial_updates_do_not_change_the_old_map_and_require_exact_version(self):
+        initial = {"url": "https://example.test", "version": "v1", "items": [{"id": n} for n in "ABC"]}
+        change = {"url": initial["url"], "version": "v2", "baseVersion": "v1",
+                  "items": [[0, 1], {"id": "D"}, {"id": "E"}, [2, 3]]}
+        self.driver.request.side_effect = [initial, change.copy(), change.copy(), initial]
+        old = self.browser.snapshot()
+        new = self.browser.snapshot(since="v1")
+        self.assertEqual(list("ADEC"), [row["id"] for row in new["items"]])
+        self.assertEqual(list("ABC"), [row["id"] for row in old["items"]])
+        self.assertNotIn("baseVersion", new)
+        self.assertEqual(old, self.browser.snapshot(since="v2"))
+        self.assertFalse(self.driver.request.call_args.kwargs["observing"])
+        for interval in ([0], [-1, 1], [0, 4], [1, True], [2, 2]):
+            self.driver.request.side_effect = [dict(change, items=[interval])]
+            with self.assertRaisesRegex(BrowserError, "Intervalo"):
+                self.browser.snapshot(since="v1")
+        self.driver.request.side_effect = [change]
+        with self.assertRaisesRegex(BrowserError, "mapa completo"):
+            self.browser.snapshot()
 
     def test_snapshots_deliver_download_events_even_when_the_document_is_unchanged(self):
         inbox = WebViewDownloads(Path("arquivos-recebidos"))
@@ -194,6 +411,18 @@ class BrowserTests(TestCase):
         self.assertEqual((80, 160), transfer.counts)
         self.browser.cancel_download("id")
         self.driver.request.assert_called_with("cancelDownload", downloadId="id", timeout=2)
+
+    def test_link_wait_uses_the_last_revision_without_fixed_sleep(self):
+        before = {"revision": 12, "navigationId": "1", "url": "https://example.test/"}
+        self.driver.request.side_effect = [
+            {**before, "revision": 13, "navigationId": "2", "ready": False},
+            {**before, "revision": 14, "navigationId": "2", "ready": True},
+        ]
+        with patch("webview2.sleep") as pause:
+            self.browser._wait_for_action(before)
+        self.driver.request.assert_has_calls([call("state", timeout=2, sinceRevision=12),
+                                              call("state", timeout=2, sinceRevision=13)])
+        pause.assert_not_called()
 
     def test_download_stops_waiting_for_page_navigation(self):
         initial = {"navigationId": "1", "url": "https://example.test/", "downloadRevision": 4}
@@ -295,9 +524,9 @@ class BrowserTests(TestCase):
             with self.assertRaisesRegex(BrowserError, "não concluiu"):
                 self.browser._wait_for_action(initial)
 
-    def test_operations_that_need_the_native_window_or_chrome(self):
+    def test_stop_loading_and_single_tab(self):
         self.browser.stop_loading()
-        self.driver.request.assert_called_with("stop", timeout=2)
+        self.driver.request.assert_called_with("stop", timeout=0.25)
         self.browser.focus_frames(())
         self.browser.close_tab(self.browser.handle())
         with self.assertRaisesRegex(BrowserError, "única janela"):

@@ -4,6 +4,77 @@ Ambiente do ensaio. Windows 11 Pro, AMD Ryzen 9 7900X com 12 núcleos e 24 threa
 
 O manifesto do pacote opcional usa `158.0.8127.107`, publicado no canal estável do Chrome for Testing na consulta de 7 de dezembro de 2026. [Versões estáveis do Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json)
 
+## Página inicial, anúncio de versão e janela do WebView2
+
+Execute na pasta `webvox`, com o portátil em `dist/Webvox`.
+
+```powershell
+$pythonX86 = Join-Path (scoop prefix webvox-python-x86) 'python.exe'
+python -X utf8 testes/validar_margeador_dvcs.py $pythonX86
+python -X utf8 testes/validar_janela_webview2.py
+```
+
+O primeiro percurso redireciona os ajustes de leitura para um arquivo temporário. Grava a página inicial e a margem em F4, reinicia, troca a página pelo comando P do menu e reinicia outra vez. Confere o endereço solicitado ao servidor local e a leitura da nova página.
+
+O segundo percurso confere a gravação WBINIC e a síntese da versão no portátil. Em uma área de trabalho isolada, envia F11 repetidamente durante a leitura do título e verifica se o primeiro elo é lido automaticamente. Testa os códigos estendidos do DVCS, a repetição do elo selecionado, o catálogo por F12 e a abertura do quarto elo. O Windows deve manter o formulário do conector oculto. O servidor recebe o estado do documento por `requestAnimationFrame` e verifica se a página continua ativa sem tomar o foco.
+
+## Travamentos e tempo de resposta do WebView2
+
+Execute os ensaios do portátil com os outros testes de teclado e áudio encerrados.
+
+```powershell
+python -X utf8 testes/validar_recuperacao_webview2.py
+python -X utf8 testes/validar_mapas_webview2.py
+python -X utf8 testes/medir_webview2.py
+python -X utf8 testes/validar_executavel.py --liane
+$pythonX86 = Join-Path (scoop prefix webvox-python-x86) 'python.exe'
+& $pythonX86 -X utf8 testes/validar_distribuicao.py --fila
+```
+
+O teste de recuperação cria uma área de trabalho, um servidor HTTP local e um perfil temporário por caso. Ele encerra somente um processo cuja relação com o Webvox do ensaio foi conferida. Para o navegador e o renderizador, confere também o diretório do perfil na linha de comando. O programa `medir_webview2.py` mede as linhas executadas no conector x86 com OpenCover. O ensaio do protocolo verifica que os antigos comandos de exibição e foco são rejeitados.
+
+- Uma página só apresenta os elos em `requestAnimationFrame`, quando o documento está visível para o motor e não tem o foco. Ela comprova a atualização com a janela do conector sempre oculta. A seguir, um script ocupa o renderizador por até doze segundos. As setas percorrem o mapa anterior durante a espera. O teste exige a recuperação da seleção e a abertura do elo seguinte.
+- Os encerramentos do conector, do processo do navegador e do renderizador devem iniciar uma nova conexão, restaurar o trecho selecionado e preservar o histórico de **V**. O teste distingue uma falha definitiva de um aviso transitório de lentidão. [Eventos de processo do WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/process-related-events)
+- Outro elo mantém o JavaScript ocupado no clique. O teste confirma o cancelamento por **Escape** e **S**, a recuperação da origem e a abertura do próximo elo, sem repetir o clique anterior.
+- Dois encerramentos seguidos devem ser recuperados. Outros percursos verificam a saída com **Q** durante um bloqueio, a restauração de dois níveis de quadros de origens diferentes, a preservação da leitura após um toque acidental em F11 e a resposta a um diálogo durante a recuperação. Uma tarefa de 2,35 segundos deve terminar com o mesmo navegador e uma única requisição ao servidor.
+- Um campo de nome demora um segundo para processar a digitação. F11 deve preservar o conteúdo e Ctrl+F11 deve informar o estado da bateria. O teste confere o texto digitado antecipadamente no campo seguinte, a ausência da senha no registro e a resposta da seta antes de o evento de edição terminar. Quando o site remove o campo de senha, as teclas reservadas devem ser descartadas.
+- A página de 4.000 elos muda três pontos distintos a cada 100 ms ou recria toda a lista a cada 300 ms. Cada ensaio envia 220 setas a intervalos de aproximadamente 10 ms, verifica a ordem, a seleção ao atualizar o mapa e a aceitação de cada bipe. A medição começa antes de `PostMessageW` e termina na seleção pelo Webvox ou no retorno do WinMM. A duração das gravações, a saída física do alto-falante, a rede e o tempo de processamento do site ficam fora desses dois intervalos.
+- O caso `--caso formatos` alterna o bipe simples, o elo com gravação e o separador. A sequência de 96 setas reproduz a mudança de frequência de áudio observada no UOL.
+- O teste de mapas usa o Python x86, o conector e o código compilado do portátil. Move, substitui e recria a notícia selecionada em listas de 252 a 1.052 itens. Compara 128 atualizações com a leitura completa e outras 128 com a ordem e o texto dos elos no DOM. Descarta nove respostas em cada série para simular uma versão desatualizada. Confere o cursor e o histórico após cada mudança.
+- Com a Liane do Dosvox instalada, o teste `--liane` mede o corte da fala e a chegada ao WinMM de 24 linhas previamente preparadas, sem avisos de tags. Também interrompe um parágrafo longo logo após seu início. Em seguida, uma série de 48 setas confirma o avanço sem acumular as falas intermediárias. O limite local para a seleção e o aceite dos sons preparados é de 1 ms na média e 4 ms no máximo.
+- A conferência final recompila os módulos x86, compara o ZIP com o portátil e verifica a documentação e o JavaScript. Compara os 243 WAV do legado e os três sinais adicionais com as origens, decodifica os 246 pelo FFmpeg e espera o aceite de cada gravação pelo WinMM antes de interrompê-la.
+
+Para conferir também a versão instalada, acrescente `--instalador` ao comando de distribuição em um perfil sem Webvox instalado. O teste instala o pacote em uma pasta temporária, compara todos os arquivos com os do portátil, confere a leitura com a janela oculta, abre o catálogo, responde a diálogos pelo teclado, simula duas quedas sucessivas do conector e uma terceira com uma tecla acidental durante a retomada. Ao concluir, desinstala a cópia de teste.
+
+### Medições locais de 13 de dezembro de 2026
+
+Na página com a janela oculta, o ensaio passou de zero para 32 callbacks de animação em 500 ms. O formulário permanece oculto e o foco continua na janela do DVCS. Uma mensagem maior que o espaço livre no canal, com prazo de 450 ms, levou 7.695 ms no conector anterior. Com a escrita incluída no prazo, levou 455 ms no ensaio direto e 459 ms na execução instrumentada. O comando seguinte recebeu a própria resposta.
+
+| Percurso | Média | Máximo |
+| --- | ---: | ---: |
+| 48 setas durante bloqueio de JavaScript, até selecionar | 0,124 ms | 0,530 ms |
+| Mesmas setas, até o WinMM aceitar o bipe | 0,367 ms | 0,788 ms |
+| 24 setas espaçadas em texto, até o WinMM aceitar a linha preparada pela Liane | 0,727 ms | 1,398 ms |
+| 32 ativações de elos locais no conector, até detectar a abertura do destino | 6,782 ms | 7,885 ms |
+
+O último percurso tinha média de 26,354 ms antes de o conector aguardar a notificação da navegação. O cronômetro desse percurso termina antes da extração e da fala da página de destino. A síntese de uma linha ainda não preparada depende do texto e da voz. Uma medição isolada de 35 caracteres com a Liane levou 13,64 ms na mediana.
+
+No UOL Notícias, reabrir a saída de áudio ao alternar entre 11.025, 22.050 e 44.100 Hz atrasou um bipe em 11,01 ms. Preparar os formatos do perfil antes das setas reduziu o máximo observado para 0,70 ms. O Windows aceitou os 41 bipes de elo e os dois avisos de separador. No ensaio local das três frequências, os 288 sinais chegaram ao WinMM em até 1,011 ms. No Google, a pesquisa por Dosvox UFRJ permitiu percorrer 24 controles, abrir a página do Projeto DOSVOX e retornar ao mesmo elo. Os 17 bipes de elo chegaram em até 0,70 ms. As duas páginas públicas foram acessadas em perfis temporários. Seus resultados variam com o conteúdo e a rede.
+
+Passaram 227 testes unitários, 41 do adaptador WebView2, 27 de integração ChromeDriver e o percurso da janela DVCS. A cobertura foi medida separadamente para cada linguagem e módulo.
+
+| Código | Linhas executadas | Cobertura |
+| --- | ---: | ---: |
+| Python de produção, 29 módulos | 6.324 de 6.461 | 97,88% |
+| `pagina.js` | 371 de 372 | 99,73% |
+| `midia.js` | 110 de 112 | 98,21% |
+| `GoogleWebView.cs` | 765 de 844 | 90,64% |
+| `WebViewWindow.cs` | 30 de 30 | 100% |
+| `WebViewAuthentication.cs` | 57 de 59 | 96,61% |
+| `WebViewFrameProtocol.cs` | 231 de 251 | 92,03% |
+
+O menor índice por módulo Python foi 90,82%. O lançador em Go atingiu 19 de 20 instruções, ou 95%.
+
 ## Carregamento por T e edição de mensagens
 
 Execute separadamente na pasta `webvox` com o portátil instalado em `dist/Webvox`. Cada comando usa a janela do DVCS com WebView2 e Chrome em sequência.
@@ -21,7 +92,7 @@ O ensaio de página verifica 0% antes dos cabeçalhos e pausa a resposta local e
 
 O ensaio de arquivo desativa o clique antes de receber o cabeçalho de anexo. Confere que o silêncio permanece, consulta 25% com Backspace e 50% com X, reativa o clique e aguarda a oferta de gravação. Outro download é interrompido com Escape e S. O ensaio `--anexos-webview2` recebe o anexo por elo, anuncia 50% com a seta, verifica os bytes salvos e a posição na leitura.
 
-O ensaio de atalhos percorre os perfis Normal e Detalhado nos dois motores. Verifica a entrada direta em um campo comum e em um bloco HTML com `aria-multiline="false"`. Confere o início e a conclusão de um e dois avisos de digitação no Normal, as mensagens do Detalhado e a espera por Enter no bloco de várias linhas. Envia teclas à janela do DVCS e injeta os códigos estendidos de Ctrl na fila da janela. Verifica a posição depois de F1, Ctrl+F1, Ctrl+K e saltos por palavra, a exclusão de palavra e a restauração por Ctrl+U. Remove a linha central com F7, cria outra, salva e reabre para conferir as três linhas. O ensaio registra eventos do áudio e do sintetizador. A audição humana e o teclado físico ficam fora da automação.
+O ensaio de atalhos percorre os perfis Normal e Detalhado nos dois motores. Pressiona F11 no menu, no meio do endereço, durante a leitura e em campos de uma e de várias linhas. O endereço e o texto digitado devem permanecer intactos, sem abertura do navegador. Ctrl+F11 deve continuar informando a bateria na edição. Verifica a entrada direta em um campo comum e em um bloco HTML com `aria-multiline="false"`. Confere o início e a conclusão de um e dois avisos de digitação no Normal, as mensagens do Detalhado e a espera por Enter no bloco de várias linhas. Envia teclas à janela do DVCS e injeta os códigos estendidos de Ctrl na fila da janela. Verifica a posição depois de F1, Ctrl+F1, Ctrl+K e saltos por palavra, a exclusão de palavra e a restauração por Ctrl+U. Remove a linha central com F7, cria outra, salva e reabre para conferir as três linhas. O ensaio registra eventos do áudio e do sintetizador. A audição humana e o teclado físico ficam fora da automação.
 
 O ensaio de editor abre uma página local com dois editores independentes, um auxiliar fora da tela e uma área de texto com uma linha visível. O último acessa bard.google.com com perfil temporário e verifica o editor público após o redirecionamento. Nos dois ensaios, o teclado insere quatro linhas com a terceira em branco, grava com Escape, reabre, percorre as linhas, altera a quarta e localiza o botão de envio sem acioná-lo. O teste externo depende da página que o serviço oferece sem login.
 
@@ -97,7 +168,7 @@ Execute este comando na pasta de código do Webvox com as ferramentas de teste i
 
 O comando roda em paralelo os testes unitários, a integração WebDriver, as mensagens de teclado dirigidas à janela DVCS real e a cobertura V8 da leitura e do controle de mídia. A bateria exige mais de 90% de linhas em cada módulo Python e nos arquivos `pagina.js` e `midia.js`. O relatório Python também verifica o percentual combinado de linhas e desvios calculado pelo Coverage.py. Os relatórios detalhados ficam em `pesquisa/cobertura-python.json`, `pesquisa/cobertura-javascript.json` e `pesquisa/cobertura-midia.json`.
 
-Após gerar o portátil, execute os ensaios adicionais. O primeiro grava a cobertura do lançador em `pesquisa/cobertura-lancador.txt`. O segundo prepara o OpenCover, executa o conector com o WebView2 e a janela DVCS e grava `pesquisa/cobertura-webview2.json`. Cada linha C# entra na medição quando contém o início de um ponto executável dos símbolos PDB. O comando retorna 1 quando algum dos três arquivos fica em 90% ou menos.
+Após gerar o portátil, execute os ensaios adicionais. O primeiro grava a cobertura do lançador em `pesquisa/cobertura-lancador.txt`. O segundo prepara o OpenCover, executa o conector com o WebView2 e a janela DVCS e grava `pesquisa/cobertura-webview2.json`. Cada linha C# entra na medição quando contém o início de um ponto executável dos símbolos PDB. O comando retorna 1 quando algum dos quatro arquivos fica em 90% ou menos.
 
 ```powershell
 python -X utf8 .\testes\medir_lancador.py

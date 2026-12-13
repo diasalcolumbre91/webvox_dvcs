@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from concurrent.futures import Future
+from time import monotonic
 
 from transporte import BROWSER_PROMPTS, BrowserError
 
@@ -16,6 +17,7 @@ class HistoryEntry:
     tab: str
     position: tuple
     frames: tuple
+    top_address: str | None = None
 
     @property
     def location(self):
@@ -41,16 +43,27 @@ def is_nested_frame(frames, ancestor):
 
 
 class ReadingSession:
-    def __init__(self, browser, trace, worker=None):
+    def __init__(self, browser, trace, worker=None, *, wake=None, interrupts=None):
         self.browser = browser
         self.trace = trace
         self.cursor = ReadingCursor()
         self.history = []
         self.worker = worker
+        self.wake = wake
+        self.interrupts = interrupts
         self.observation = None
+        self.observation_delayed = False
         self.navigation = None
         self.download_started = False
         self.download = None
+        self.recovery = None
+        self.restored = False
+
+    def _submit(self, operation, *args, **kwargs):
+        task = self.worker.submit(operation, *args, **kwargs)
+        if self.wake is not None:
+            task.add_done_callback(self.wake)
+        return task
 
     def refresh(self, resume=None, observe_navigation=False):
         self.discard_observation()
@@ -61,15 +74,17 @@ class ReadingSession:
             return self.refresh(observe_navigation=True)
         if self.observation is None:
             version = self.cursor.page.get("version") if self.cursor.page else None
-            self.observation = self.worker.submit(self.browser.snapshot, timeout=2, since=version)
+            self.observation = self._submit(self.browser.snapshot, timeout=2, since=version)
         if self.observation.done():
             request, self.observation = self.observation, None
+            self.observation_delayed = False
             try:
                 page = request.result()
                 return self.apply(page, observe_navigation=True) if page is not None else False
             except BrowserError as error:
                 if error.code != "transport timeout":
                     raise
+                self.observation_delayed = True
                 self.trace("snapshot_delayed")
         return False
 
@@ -77,15 +92,17 @@ class ReadingSession:
         return self.observation is not None and self.observation.done()
 
     def discard_observation(self):
+        self.observation_delayed = False
         if self.observation is not None:
             self.observation.cancel()
             self.observation = None
 
     def start_navigation(self, action, mode, resume=None, going_back=False, *, transfer=None):
         self.discard_observation()
+        self.recovery = None
         self.cancel_navigation()
         origin = self.save()
-        task = self.worker.submit(self.fetch_after, action)
+        task = self._submit(self.fetch_after, action)
         self.navigation = PendingPage(task, mode, origin, resume, going_back, transfer)
 
     def cancel_navigation(self):
@@ -97,19 +114,35 @@ class ReadingSession:
         pending = self.navigation
         if pending is None:
             if self.downloading():
+                if self.interrupts is not None:
+                    task = self._submit(self.browser.cancel_download, self.download.guid)
+                    self.navigation = PendingPage(task, "cancel_download", None)
+                    return True
                 self.browser.cancel_download(self.download.guid)
             return False
         if pending.future.done():
             return False
+        stop = None
         if not pending.future.cancel():
-            self.browser.stop_loading()
-        pending.future = self.worker.submit(self.restore_interrupted_link, pending.origin)
+            if self.interrupts is not None:
+                stop = self.interrupts.submit(self.browser.stop_loading)
+            else:
+                self.browser.stop_loading()
+        pending.future = self._submit(self.restore_interrupted_link, pending.origin, stop)
         pending.mode = "cancel_link"
         return True
 
-    def restore_interrupted_link(self, origin):
+    def restore_interrupted_link(self, origin, stop=None):
+        disconnected = stop is not None and stop.result() is True
         if origin is None:
             return None, None
+        if disconnected and origin.top_address:
+            self.browser.navigate(origin.top_address)
+            self.browser.focus_frames(origin.frames)
+            page = self.browser.snapshot()
+            if page.get("top_address") != origin.top_address or page.get("frames", ()) != origin.frames:
+                raise BrowserError("O navegador não conseguiu voltar ao elo de origem.")
+            return page, None
         page = self.browser.snapshot()
         if location(page) != origin.location or (page.get("tab") or self.browser.handle()) != origin.tab:
             self.return_to(origin, page.get("frames", ()))
@@ -122,7 +155,7 @@ class ReadingSession:
         if self.navigation is None:
             return False
         # O navegador já recebeu o comando. Consulte a página após a resposta do usuário.
-        self.navigation.future = self.worker.submit(self.fetch_after)
+        self.navigation.future = self._submit(self.fetch_after)
         return True
 
     def fetch_after(self, action=None):
@@ -131,6 +164,9 @@ class ReadingSession:
 
     def navigation_ready(self):
         return self.navigation is not None and self.navigation.future.done()
+
+    def saving_field(self):
+        return self.navigation is not None and self.navigation.mode in {"edit", "select"}
 
     def loading_link(self):
         return self.navigation is not None and self.navigation.mode in {"link", "cancel_link"}
@@ -150,7 +186,10 @@ class ReadingSession:
     def finish_navigation(self):
         request, self.navigation = self.navigation, None
         try:
-            page, outcome = request.future.result()
+            result = request.future.result()
+            if request.mode == "cancel_download":
+                return request.mode, False, None
+            page, outcome = result
         except BrowserError as error:
             if error.code in BROWSER_PROMPTS:
                 self.navigation = request
@@ -176,12 +215,35 @@ class ReadingSession:
         return request.mode, navigated, outcome
 
     def apply(self, page, resume=None, observe_navigation=False):
-        if "download_started" in page:
-            page = {key: value for key, value in page.items() if key != "download_started"}
-        if page == self.cursor.page and resume is None:
-            return False
+        self.restored = False
+        recovered = page.get("recovered")
         previous = self.cursor.page
-        if observe_navigation and previous and location(previous) != location(page):
+        if (not recovered and not self.recovery and observe_navigation and previous
+                and previous.get("top_address") and previous["top_address"] == page.get("top_address")
+                and previous.get("tab") != page.get("tab")):
+            # Um diálogo pode interromper o primeiro mapa após a troca do
+            # processo. A nova sessão já perdeu o histórico nativo.
+            recovered = "session restarted"
+        if recovered:
+            self.recovery = (recovered, monotonic() + 2)
+        if self.recovery:
+            recovered, deadline = self.recovery
+            if previous and previous["url"] == page["url"] and previous.get("frames") == page.get("frames"):
+                # Uma página dinâmica pode entregar só título e fim no primeiro
+                # quadro. Mantenha as setas ativas no mapa anterior enquanto isso.
+                key = self.cursor.current["key"]
+                if any(item["key"] == key for item in page["items"]):
+                    resume = self.cursor.bookmark()
+                    self.restored = True
+                elif monotonic() < deadline:
+                    return False
+            self.recovery = None
+            self.trace("browser_recovered", reason=recovered, restored=self.restored)
+        if "download_started" in page or recovered:
+            page = {key: value for key, value in page.items() if key not in ("download_started", "recovered")}
+        if resume is None and previous and page.get("version") == previous.get("version") and page == previous:
+            return False
+        if not recovered and observe_navigation and previous and location(previous) != location(page):
             old_frames, new_frames = location(previous)[2], location(page)[2]
             if is_nested_frame(old_frames, new_frames):
                 # O Chrome voltou ao documento pai porque o quadro foi removido.
@@ -201,7 +263,8 @@ class ReadingSession:
             return None
         page = self.cursor.page
         document, entry, frames = location(page)
-        return HistoryEntry(entry, document, page.get("tab") or self.browser.handle(), self.cursor.bookmark(), frames)
+        return HistoryEntry(entry, document, page.get("tab") or self.browser.handle(), self.cursor.bookmark(), frames,
+                            page.get("top_address"))
 
     def refresh_after_action(self, before):
         changed = self.refresh()
@@ -233,7 +296,12 @@ class ReadingSession:
 
     def return_to(self, previous, frames):
         if self.browser.handle() != previous.tab:
-            self.browser.close_tab(previous.tab)
+            if previous.top_address:
+                # O histórico nativo termina com o processo. V conserva o endereço
+                # principal e o caminho de quadros na sessão de leitura.
+                self.browser.navigate(previous.top_address)
+            else:
+                self.browser.close_tab(previous.tab)
         elif not is_nested_frame(frames, previous.frames):
             self.browser.back()
         self.browser.focus_frames(previous.frames)

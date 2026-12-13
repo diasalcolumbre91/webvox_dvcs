@@ -1,17 +1,19 @@
 """Adapta o controle WebView2 ao navegador usado pela sessão de leitura."""
 
 from base64 import b64decode
-from contextlib import suppress
+from functools import partial
 import json
 from pathlib import Path
-from queue import Empty, Queue
-import subprocess
-from threading import RLock, Thread
 from time import monotonic, sleep
 from urllib.parse import urlsplit
 
+from canal_webview2 import WebViewConnection, WebViewProcess
 from driver import FORMATTED_INPUTS, WRITE_RICH_TEXT
 from transporte import BrowserError
+
+
+DISCONNECTED = {"transport closed", "browser process failed"}
+SLOW_RESPONSE = {"transport timeout", "timeout"}
 
 
 _SCRIPT_ELEMENT = """
@@ -31,101 +33,66 @@ _FRAME_INDEX = """
 """
 
 
-class WebViewProcess:
-    """Troca mensagens com o host x86 por uma conexão privada de entrada e saída."""
+class PageItems:
+    """Reconstrói uma lista nova preservando os itens intactos do mapa em leitura."""
 
-    def __init__(self, executable, profile):
-        self.process = subprocess.Popen(
-            [str(Path(executable).resolve()), str(Path(profile).resolve())],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW,
-        )
-        self.lock = RLock()
-        self.responses = Queue()
-        self.request_id = 0
-        self.reader = Thread(target=self._read, name="webvox-webview2-stdout", daemon=True)
-        self.reader.start()
+    def __init__(self):
+        self.version = None
+        self.items = []
 
-    def _read(self):
-        try:
-            with self.process.stdout as stream, suppress(OSError):
-                for line in stream:
-                    self.responses.put(line)
-        finally:
-            self.responses.put(None)
+    def merge(self, page, since):
+        base = page.pop("baseVersion", None)
+        if base is not None:
+            if not since:
+                raise BrowserError("A página não informou o mapa completo.", "invalid response")
+            if base != since or self.version != base:
+                return False
+            page["items"] = self._expand(page["items"])
+        self.version = page.get("version")
+        self.items = page.get("items", [])
+        return True
 
-    def request(self, method, *, timeout=25, **parameters):
-        with self.lock:
-            self.request_id += 1
-            request_id = self.request_id
-            message = {"id": request_id, "method": method, **parameters}
-            try:
-                self.process.stdin.write(json.dumps(message, ensure_ascii=False) + "\n")
-                self.process.stdin.flush()
-            except (OSError, ValueError) as error:
-                raise BrowserError("A comunicação com o WebView2 foi encerrada.", "transport closed") from error
-            deadline = monotonic() + timeout
-            while True:
-                try:
-                    line = self.responses.get(timeout=max(0, deadline - monotonic()))
-                except Empty as error:
-                    raise BrowserError("Tempo de resposta do WebView2 excedido.", "transport timeout") from error
-                if line is None:
-                    self.responses.put(None)
-                    raise BrowserError("O WebView2 foi encerrado.", "transport closed")
-                try:
-                    response = json.loads(line)
-                    response_id = response["id"]
-                    if isinstance(response_id, int) and response_id < request_id:
-                        continue
-                    if response_id != request_id:
-                        raise ValueError
-                    if "error" in response:
-                        error = response["error"]
-                        raise BrowserError(error["message"], error["code"])
-                    return response["result"]
-                except (ValueError, KeyError, TypeError) as error:
-                    raise BrowserError("O WebView2 retornou uma resposta inválida.", "invalid response") from error
-
-    def close(self):
-        with self.lock:
-            if self.process.poll() is None:
-                with suppress(BrowserError):
-                    self.request("close", timeout=1)
-                try:
-                    self.process.wait(timeout=1)
-                except subprocess.TimeoutExpired:
-                    self.process.terminate()
-                    self.process.wait(timeout=5)
-            with suppress(OSError):
-                self.process.stdin.close()
-        self.reader.join(timeout=1)
+    def _expand(self, changes):
+        result = []
+        available = len(self.items)
+        for part in changes:
+            if isinstance(part, dict):
+                result.append(part)
+                continue
+            if not isinstance(part, list) or len(part) != 2:
+                raise BrowserError("Intervalo de leitura inválido.", "invalid response")
+            first, stop = part
+            if (type(first) is not int or type(stop) is not int or not 0 <= first < stop <= len(self.items)
+                    or stop - first > available):
+                raise BrowserError("Intervalo de leitura inválido.", "invalid response")
+            available -= stop - first
+            result.extend(self.items[first:stop])
+        return result
 
 
 class WebViewBrowser:
-    tab = "webview2"
-    can_read_frames = True
-
     def __init__(self, executable, profile, downloads=None, *, interactive_authentication=False, accept_language=None):
         root = Path(getattr(__loader__, "archive", __file__)).resolve().parent
         self.script = (root / "pagina.js").read_text(encoding="utf-8")
+        self._reader_generation = None
         self._frame_stack = []
         self.downloads = downloads
-        self.driver = WebViewProcess(executable, profile)
-        try:
-            options = {"downloadDirectory": str(downloads.directory.resolve())} if downloads is not None else {}
-            if interactive_authentication:
-                options["interactiveAuthentication"] = True
-            if accept_language:
-                options["acceptLanguage"] = accept_language
-            result = self.driver.request("init", **options)
-            self.capabilities = {"browserName": "webview2", "browserVersion": result["version"]}
-        except (KeyError, TypeError) as error:
-            self.close()
-            raise BrowserError("O WebView2 não informou sua versão.", "invalid response") from error
-        except (BrowserError, OSError):
-            self.close()
-            raise
+        self._top_address = None
+        self._items = PageItems()
+        self._delays = 0
+        self._retry_after = 0
+        options = {"downloadDirectory": str(downloads.directory.resolve())} if downloads is not None else {}
+        if interactive_authentication:
+            options["interactiveAuthentication"] = True
+        if accept_language:
+            options["acceptLanguage"] = accept_language
+        self.driver = WebViewConnection(partial(WebViewProcess, executable, profile), options)
+        self.capabilities = {"browserName": "webview2", "browserVersion": self.driver.version}
+
+    @property
+    def tab(self):
+        generation = self.driver.generation
+        return "webview2" if generation == 1 else f"webview2-{generation}"
 
     def __enter__(self):
         return self
@@ -136,14 +103,20 @@ class WebViewBrowser:
     def close(self):
         self.driver.close()
 
-    def show_window(self):
-        self.driver.request("show")
-
     def cancel_download(self, guid):
         self.driver.request("cancelDownload", downloadId=guid, timeout=2)
 
     def stop_loading(self):
-        self.driver.request("stop", timeout=2)
+        # Stop costuma ser atendido entre duas consultas de progresso. Se
+        # o conector travou, o cancelamento precisa liberar o comando em curso.
+        try:
+            self.driver.request("stop", timeout=0.25)
+        except BrowserError as error:
+            if error.code not in DISCONNECTED | SLOW_RESPONSE | {"renderer exited"}:
+                raise
+            self.driver.disconnect()
+            return True
+        return False
 
     def handle(self):
         return self.tab
@@ -155,6 +128,14 @@ class WebViewBrowser:
     def _frame_options(self):
         return {"frameId": self._frame_stack[-1][1]} if self._frame_stack else {}
 
+    def _reconnect(self):
+        if self.downloads is not None and self.downloads.current:
+            self.downloads.finish(self.downloads.current.guid)
+        self.driver.connect()
+        self._frame_stack.clear()
+        self._items = PageItems()
+        self._delays = 0
+
     def navigate(self, address, *, transfer=None):
         try:
             scheme = urlsplit(address).scheme
@@ -162,13 +143,22 @@ class WebViewBrowser:
             raise BrowserError("O endereço informado é inválido.") from error
         if scheme not in {"http", "https", "file"}:
             raise BrowserError("Digite um endereço HTTP ou HTTPS, ou um endereço file://.")
-        if transfer is None:
-            state = self.driver.request("navigate", url=address)
-        else:
-            state = self.driver.request("transfer", url=address)
-            while state.get("pending"):
-                transfer.counts = (state["received"], state["total"])
-                state = self.driver.request("progress")
+        self._retry_after = 0
+        if self._delays >= 2 or not self.driver.connected:
+            self._reconnect()
+        try:
+            self._open(address, transfer)
+        except BrowserError as error:
+            if error.code not in DISCONNECTED or not self.driver.connected:
+                raise
+            self._reconnect()
+            self._open(address, transfer)
+
+    def _open(self, address, transfer=None):
+        state = self.driver.request("transfer" if transfer else "navigate", url=address)
+        while transfer and state.get("pending"):
+            transfer.counts = (state["received"], state["total"])
+            state = self.driver.request("progress")
         self._check_navigation(state)
         if not state.get("download"):
             self._frame_stack.clear()
@@ -178,7 +168,18 @@ class WebViewBrowser:
 
     def reload(self):
         path = self.frames
-        self._check_navigation(self.driver.request("reload"))
+        self._retry_after = 0
+        if self._delays >= 2 and self._top_address:
+            self._reconnect()
+            self._open(self._top_address)
+        else:
+            try:
+                self._check_navigation(self.driver.request("reload"))
+            except BrowserError as error:
+                if error.code not in DISCONNECTED or not self._top_address:
+                    raise
+                self._reconnect()
+                self._open(self._top_address)
         self.focus_frames(path)
 
     @staticmethod
@@ -197,24 +198,77 @@ class WebViewBrowser:
         return self.driver.request("media", timeout=5, script=source, **self._frame_options())
 
     def snapshot(self, *, timeout=25, since=None):
-        script = (
-            "if (!document.documentElement || document.readyState === 'loading') return false;\n" + self.script
-        )
+        if not since:
+            return self._snapshot(timeout, since)
+        try:
+            page = self._snapshot(timeout, since)
+            self._delays = 0
+            # Uma observação bem-sucedida demonstra que o novo documento
+            # responde. Uma falha posterior já não é um ciclo de reinícios.
+            self._retry_after = 0
+            return page
+        except BrowserError as error:
+            if error.code in SLOW_RESPONSE:
+                self._delays += 1
+                if self._delays < 3:
+                    raise BrowserError(str(error), "transport timeout") from error
+            elif error.code not in DISCONNECTED and error.code != "renderer exited":
+                raise
+            if not self._top_address:
+                raise
+            if monotonic() < self._retry_after:
+                return None
+            return self._recover(error.code)
+
+    def _recover(self, reason):
+        # Só reabra o endereço já lido. Não repita cliques, formulários,
+        # autenticação nem comandos de edição que possam ter sido atendidos.
+        address, path = self._top_address, self.frames
+        self._retry_after = monotonic() + 30
+        self._reconnect()
+        self._open(address)
+        try:
+            self.focus_frames(path)
+        except BrowserError as error:
+            if error.code != "no such frame":
+                raise
+        page = self._snapshot(10, None)
+        return {**page, "recovered": reason}
+
+    def _read_page(self, timeout, since):
+        # O código do extrator é constante, inclusive ao mudar de documento.
+        # Depois da primeira leitura basta enviar a versão e o quadro atual.
+        options = self._frame_options()
+        generation = self.driver.generation
+        if self._reader_generation != generation:
+            guard = "if (!document.documentElement || document.readyState === 'loading') return false;"
+            options["script"] = "(function() {\n" + guard + "\n" + self.script + "\n})"
+        page = self.driver.request("snapshot", timeout=timeout, parameters=[since, True], observing=bool(since), **options)
+        self._reader_generation = generation
+        return page
+
+    def _snapshot(self, timeout, since):
         deadline = monotonic() + timeout
         while (remaining := deadline - monotonic()) > 0:
             try:
-                page = self.execute(script, since, timeout=remaining)
+                page = self._read_page(remaining, since)
             except BrowserError as error:
                 self._discard_closed_frame(error)
                 since = None
                 continue
             if isinstance(page, dict):
+                if not self._items.merge(page, since):
+                    # A observação que produziu a base pode ter sido descartada.
+                    since = None
+                    continue
                 if self.downloads is not None:
-                    page["download_started"] = self._collect_downloads(remaining)
-                return {**page, "frames": self.frames, "tab": self.tab}
+                    page["download_started"] = self._collect_downloads(deadline - monotonic())
+                if not self.frames:
+                    self._top_address = page.get("url")
+                return {**page, "frames": self.frames, "tab": self.tab, "top_address": self._top_address}
             if page is None and since:
                 if self.downloads is not None:
-                    self._collect_downloads(remaining)
+                    self._collect_downloads(deadline - monotonic())
                 return None
             sleep(min(0.025, remaining))
         raise BrowserError("O documento do WebView2 ainda não está pronto.", "transport timeout")
@@ -237,9 +291,14 @@ class WebViewBrowser:
     def _wait_for_action(self, before, transfer=None):
         started = monotonic()
         canceled_at = None
+        revision = before.get("revision")
         while True:
             try:
-                state = self.driver.request("state", timeout=2, **self._frame_options())
+                options = self._frame_options()
+                if revision is not None:
+                    options["sinceRevision"] = revision
+                state = self.driver.request("state", timeout=2, **options)
+                revision = state.get("revision")
             except BrowserError as error:
                 self._discard_closed_frame(error)
                 continue
@@ -266,7 +325,8 @@ class WebViewBrowser:
                 return
             if elapsed >= 15:
                 raise BrowserError("O WebView2 ainda não concluiu a abertura da página.", "timeout")
-            sleep(0.025)
+            if revision is None:
+                sleep(0.025)
 
     def activate_link(self, item, *, transfer=None):
         before = self.driver.request("state", **self._frame_options())

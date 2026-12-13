@@ -1,4 +1,4 @@
-"""Exercita F4 na janela x86. Substitui a gravação no Dosvox por um arquivo temporário."""
+"""Exercita F4 e P na janela x86. Substitui a gravação no Dosvox por um arquivo temporário."""
 
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from functools import partial
@@ -44,7 +44,8 @@ def exercise(folder, address):
     from windows_gui import press, type_text, wait_for, windows
 
     with isolated_desktop() as desktop:
-        for index in (1, 2):
+        preferred = address + "nova.html?origem=P"
+        for index in (1, 2, 3):
             log = ROOT / f"pesquisa/margem-dvcs-{index}.jsonl"
             log.unlink(missing_ok=True)
             child = DesktopProcess(desktop, [sys.argv[1], __file__, log.name], folder)
@@ -75,7 +76,7 @@ def exercise(folder, address):
                     current = json.loads(settings.read_text())
                     assert current == {"MARGEADOR": "200", "PAGINAINICIAL": address}, current
                     print(current, flush=True)
-                else:
+                elif index == 2:
                     trace.expect(type="reading", text="Margem de teste")
                     type_text(hwnd, "p")
                     first = trace.expect(type="reading", kind="text")
@@ -88,6 +89,16 @@ def exercise(folder, address):
                     press(hwnd, 0x26)
                     trace.expect(type="reading", item=first["item"], text=lines[2])
                     print("Abertura automática e quatro linhas por setas verificadas.", flush=True)
+                    type_text(hwnd, "\x1b")
+                    trace.expect(type="message", text="Menu do Webvox.")
+                    type_text(hwnd, "p")
+                    trace.expect(type="audio", event="preferred_address")
+                    type_text(hwnd, "\x19" + preferred + "\r")
+                    trace.expect(type="audio", event="ok")
+                    assert json.loads(settings.read_text()) == {"MARGEADOR": "200", "PAGINAINICIAL": preferred}
+                else:
+                    trace.expect(type="reading", text="Nova página inicial")
+                    print("P substituiu a página de F4 e a nova página abriu após reiniciar.", flush=True)
                 type_text(hwnd, "q")
                 assert child.wait(15) == 0
             finally:
@@ -101,6 +112,7 @@ if __name__ == "__main__":
         folder = Path(directory)
         html = '<meta charset="utf-8"><title>Margem de teste</title><p>' + ("casa " * 160).strip() + '.</p>'
         (folder / "index.html").write_text(html, encoding="utf8")
+        (folder / "nova.html").write_text('<meta charset="utf-8"><title>Nova página inicial</title>', encoding="utf8")
         with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=directory)) as server:
             Thread(target=server.serve_forever, daemon=True).start()
             try:

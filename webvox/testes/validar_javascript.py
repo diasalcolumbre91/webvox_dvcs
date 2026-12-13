@@ -9,6 +9,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from driver import Browser
+from webview2 import PageItems
 
 
 def script_coverage(browser, source, name):
@@ -52,11 +53,42 @@ def profile(filename):
             assert not fields[2]["inlineSearch"] and "Oculto auxiliar" not in str(snapshot)
         if filename == "sem-titulo.html":
             assert snapshot["items"][0]["text"] == "Início da página"
+            verify_partial_updates(browser, source + "\n//# sourceURL=webvox-reader.js")
         if filename == "quadros.html":
             assert [item["kind"] for item in snapshot["items"]] == ["title", "frameset", "frame", "frame", "end"]
-        functions, = script_coverage(browser, source, "webvox-reader.js")
-        print(f"Chrome V8: {filename} com {len(snapshot['items'])} itens e {len(functions)} funções.", flush=True)
-        return functions
+        scripts = script_coverage(browser, source, "webvox-reader.js")
+        assert scripts
+        print(f"Chrome V8: {filename} com {len(snapshot['items'])} itens e {len(scripts[0])} funções.", flush=True)
+        return scripts
+
+
+def verify_partial_updates(browser, script):
+    browser.execute("""
+        document.body.innerHTML = Array.from({length: 300}, (_, i) =>
+            '<p><a href="/x' + i + '">Notícia ' + i + '</a></p>').join('');
+    """)
+    cache = PageItems()
+    page = browser.execute(script, None, True)
+    assert cache.merge(page, None)
+    for change, count in (
+        ("document.links[140].textContent = 'Novo título'", 1),
+        ("document.links[30].parentNode.before(document.links[40].parentNode.cloneNode(true))", 1),
+        ("document.links[20].parentNode.remove()", 0),
+        ("document.links[60].accessKey = 'j'", 0),
+        ("document.links[1].textContent='A'; document.links[280].textContent='B'", 2),
+        ("document.links[280].parentNode.before(document.links[1].parentNode)", 0),
+    ):
+        before = cache.version
+        browser.execute(change)
+        delta = browser.execute(script, before, True)
+        assert delta["baseVersion"] == before
+        assert sum(isinstance(row, dict) for row in delta["items"]) == count
+        assert cache.merge(delta, before)
+        fresh = browser.execute(script, None, True)
+        assert {k: v for k, v in delta.items() if k != "version"} == {k: v for k, v in fresh.items() if k != "version"}
+        assert cache.merge(fresh, None)
+    assert "baseVersion" not in browser.execute(script, "versão antiga", True)
+    assert "baseVersion" not in browser.execute(script)
 
 
 def verify_semantics(snapshot):
@@ -149,7 +181,7 @@ def profile_media():
 def main():
     fixtures = ("inicio.html", "dinamica.html", "semantica.html", "editores.html", "sem-titulo.html", "quadros.html")
     with ThreadPoolExecutor(max_workers=len(fixtures)) as executor:
-        functions = list(executor.map(profile, fixtures))
+        functions = [script for scripts in executor.map(profile, fixtures) for script in scripts]
     path = ROOT / "pesquisa" / "cobertura-v8.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(functions), encoding="utf-8")

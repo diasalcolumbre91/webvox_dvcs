@@ -16,7 +16,7 @@ MENU_OPTIONS = (
     (b"c", "WBAJU10", "C configura o Webvox."),
     (b"n", "WBAJU12", "N traz uma página sem ler."),
     (b"r", "WBAJU13", "R recarrega a página."),
-    (b"p", "WBAJU14", "P guarda o endereço preferido."),
+    (b"p", "WBAJU14", "P guarda a página inicial e o endereço preferido."),
     (b"e", "WBAJU15", "E envia a página por e-mail."),
     (b"b", "WBAJU16", "B carrega as páginas do Buscador."),
     (b"h", "WBAJU17", "H abre o texto da página no editor."),
@@ -43,6 +43,13 @@ class Presentation:
     def configure(self, settings):
         self.bell_links = settings.link_bell
         self.announce_loading = settings.announce_loading
+
+    def start(self):
+        recorded = self.player.notice("start")
+        self.ui.write("Webvox 7.0", speak=False)
+        if not self.ui.waiting():
+            # WBINIC contém a identificação. Diga o ponto mesmo com a pontuação desligada.
+            self.ui.announce_version("sete ponto zero" if recorded else "Webvox versão sete ponto zero")
 
     def address_help(self):
         for event, text in (("address_example", "Digite um endereço da web."),
@@ -220,8 +227,7 @@ class Presentation:
         self.ui.write("F9 revisa um bloco a partir do item atual. Cima e Baixo percorrem as linhas. Espaço lê a linha atual, "
                       "Direita e Esquerda soletram e Escape retoma a leitura.")
         self.notice("help_leave_reading", "Escape retorna ao menu.")
-        self.ui.write("M alterna o perfil sonoro. F11 mostra a página no navegador. "
-                      "F12 abre o catálogo de sons. Q sai.")
+        self.ui.write("M alterna o perfil sonoro. F12 abre o catálogo de sons. Q sai.")
 
     def menu_help(self):
         self.notice("WBAJU01", "Opções do menu.")

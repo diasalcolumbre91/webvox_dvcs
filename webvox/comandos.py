@@ -65,7 +65,7 @@ class NavigationCommands:
             b"q": self.quit, b"l": self.resume,
             b"m": self.sound_profile, key.F1: self.help, key.F2: self.toggle_bell,
             key.F8: ui.dvcs.falaHora, key.CONTROL_F8: ui.dvcs.falaDia,
-            key.F4: self.configure, key.F11: self.show_browser, b"\x00\x85": self.show_browser,
+            key.F4: self.configure,
             key.F12: catalog, b"\x00\x86": catalog, b"\x1b": self.escape,
             b"\x06": self.quit, b"\x17": self.quit,
         }
@@ -73,7 +73,7 @@ class NavigationCommands:
             b"t": self.open, b"n": lambda: self.open(read=False), b"a": self.open_file,
             b"v": self.back, b"r": self.reload, key.F3: self.edit_address,
             b"s": self.open_bookmarks, b"\x13": partial(self.open_bookmarks, manage=True),
-            b"p": lambda: self.bookmarks.set_preferred(self.cursor.page),
+            b"p": self.set_preferred,
             b"g": lambda: self.exports.save(self.cursor.page),
             b"o": lambda: self.exports.save(self.cursor.page, original=True),
             b"x": lambda: self.exports.copy(self.cursor.page),
@@ -120,7 +120,7 @@ class NavigationCommands:
             key = key.lower()
         if self.session.loading_input():
             pending = self.session.navigation
-            if pending and pending.mode == "cancel_link":
+            if pending and pending.mode in {"cancel_link", "cancel_download"}:
                 return None
             if key == self.ui.dvcs.ESC:
                 return self.confirm_cancel_load()
@@ -239,19 +239,46 @@ class NavigationCommands:
             action = partial(action, transfer=transfer)
         self.session.start_navigation(action, mode, transfer=transfer)
 
+    def field_after_move(self):
+        key = self.ui.pending_key
+        if key in self.arrows:
+            target = self.cursor.peek(*self.arrows[key])
+        elif key == self.ui.dvcs.TAB:
+            target = self.cursor.peek(-1 if self.ui.shift_pressed() else 1, CONTROLS)
+        else:
+            return None
+        if target and inline_input(target):
+            return target["key"], target["inputType"]
+        return None
+
     def finish_navigation(self):
-        mode = self.session.navigation.mode
-        transfer = self.session.navigation.transfer
+        request = self.session.navigation
+        mode, transfer = request.mode, request.transfer
+        buffered = mode == "edit" and self.ui.field_keys_waiting() is True
+        expected = self.field_after_move() if buffered else None
         try:
             mode, navigated, outcome = self.session.finish_navigation()
         except BrowserError as error:
+            if mode in {"edit", "select"}:
+                self.ui.discard_field_keys()
             if error.code not in BROWSER_PROMPTS and mode in {"read", "silent", "link", "verification"}:
                 self.presentation.notice("load_error", "Não foi possível abrir a página.", interruptible=True)
             raise
-        if mode == "show_browser":
-            self.ui.trace("browser_visible")
+        if mode in {"edit", "select"}:
+            self.controls.confirm_update(outcome)
+            if navigated or self.cursor.current["key"] != request.origin.position[0]["key"]:
+                self.ui.discard_field_keys()
+            elif buffered and expected != self.field_after_move():
+                # O site pode ter removido o próximo campo ao validar o anterior.
+                # Não interprete uma senha antecipada como comandos da janela.
+                self.ui.discard_field_keys()
+                self.ui.write("O próximo campo mudou. Confira a página antes de digitar novamente.")
             if not navigated:
+                if mode == "select" and self.reading:
+                    self.repeat()
                 return
+        if mode == "cancel_download":
+            return
         if mode == "cancel_link":
             self.presentation.notice("ftp_interrupted", "Recepção interrompida.")
             if self.reading:
@@ -273,7 +300,8 @@ class NavigationCommands:
         if mode == "activate" and isinstance(outcome, str) and outcome:
             self.ui.write("O navegador pediu uma correção. " + outcome)
             return
-        if mode == "read" or (mode in {"activate", "link", "reset", "show_browser"} and self.reading and navigated):
+        if mode == "read" or (mode in {"activate", "edit", "select", "link", "reset"}
+                              and self.reading and navigated):
             return self.resume()
         if mode == "reset" and self.reading:
             self.finish_reset(outcome)
@@ -290,11 +318,8 @@ class NavigationCommands:
         host = address.hostname or page["url"]
         if verification:
             self.reading = True
-            if getattr(self.session.browser, "can_read_frames", True) is False:
-                instruction = "Pressione F11 para abrir a verificação na janela do navegador e Alt+Tab para voltar."
-            else:
-                instruction = "Pressione Ctrl+Page Up e Enter para abrir o quadro reCAPTCHA no Webvox."
-            self.ui.write("O Google recebeu a pesquisa e pediu uma verificação. " + instruction)
+            self.ui.write("O Google recebeu a pesquisa e pediu uma verificação. "
+                          "Pressione Ctrl+Page Up e Enter para abrir o quadro reCAPTCHA no Webvox.")
             return True
         self.presentation.notice("http_error", "Página não foi trazida.", interruptible=True)
         self.presentation.notice("http_reply", "Mensagem do servidor.", interruptible=True)
@@ -354,15 +379,9 @@ class NavigationCommands:
             return None
         return self.resume()
 
-    def show_browser(self):
-        if self.session.navigation is not None:
-            self.ui.write("A página ainda está carregando.")
-            return
-        self.ui.write("Janela do navegador. Use Alt+Tab para voltar ao Webvox.")
-        if self.session.worker is None:
-            self.session.browser.show_window()
-            return
-        self.session.start_navigation(self.session.browser.show_window, "show_browser")
+    def set_preferred(self):
+        if self.bookmarks.set_preferred(self.cursor.page):
+            self.last_query = ""
 
     def _prompt_address(self):
         while True:
@@ -574,12 +593,10 @@ class NavigationCommands:
     def activate(self, *, mode=None, checked=None):
         item = self.cursor.current
         form_action = form_button_action(item, self.cursor.page["url"])
-        if (checked is not None or form_action) and self.session.navigation is not None:
+        if (checked is not None or form_action or item["kind"] in {"edit", "select"}) and self.session.navigation is not None:
             self.ui.write("A página ainda está carregando.")
             return None
         if self.cursor.current["kind"] == "title" and self.google_verification():
-            if getattr(self.session.browser, "can_read_frames", True) is False:
-                return self.show_browser()
             self.verification_request = self.cursor.page["document"]
             result = self.open_verification_when_ready()
             if self.verification_request is not None:
@@ -591,7 +608,7 @@ class NavigationCommands:
         before = self.session.save()
         options = {"checked": checked} if checked is not None else {}
         if self.session.worker is not None:
-            mode = mode or ("link" if self.cursor.current["kind"] == "link" else "activate")
+            mode = mode or (item["kind"] if item["kind"] in {"link", "edit", "select"} else "activate")
             address = item.get("href") if mode == "link" else None
             submit = partial(self._start_loading, mode=mode, address=address)
             result = self.controls.activate(item, submit, **options)

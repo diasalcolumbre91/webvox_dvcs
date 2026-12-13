@@ -1,7 +1,7 @@
 [Setup]
 AppId=WebvoxModerno
 AppName=Webvox
-AppVersion=1.0
+AppVersion=7.0
 DefaultDirName={localappdata}\Programs\Webvox
 DefaultGroupName=Webvox
 PrivilegesRequired=lowest

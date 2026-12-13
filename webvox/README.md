@@ -1,4 +1,4 @@
-# Webvox
+# Webvox 7.0
 
 Leitor de páginas para Windows com teclado, síntese de voz e edição pelo DVCS. O WebView2 do Windows renderiza as páginas e executa JavaScript. O ChromeDriver está disponível como modo alternativo. A leitura segue a ordem do documento renderizado.
 
@@ -12,9 +12,16 @@ A voz Liane usa a instalação do Dosvox. O DVCS lê o `dosvox.ini` para configu
 
 Tecle **T**, digite um endereço e pressione **Enter**. O Webvox ecoa a letra da opção antes do pedido de endereço se `ECOAROPCAO` na seção `[DOSVOX]` estiver em `SIM` ou em branco. Com `NÃO`, o pedido toca diretamente. Você já pode digitar durante a gravação do pedido de endereço. A primeira tecla interrompe o aviso e fica disponível para a edição. Também é possível passar a página ao iniciar. Use `--chrome-padrao` para iniciar com ChromeDriver, `--mostrar-chrome` para abrir a janela do Chrome ou `--ocultar-chrome` para executá-lo sem janela.
 
-Abra **Webvox** no menu Iniciar ou **Webvox.exe** na pasta portátil. O Webvox aguarda um comando no menu. **F1** toca a ajuda original. Para pesquisar no WebView2, pressione **T**, digite os termos e confirme com **Enter**. Pelo formulário, alcance **Pesquisar** com as setas, confirme o texto com **Enter** e use **Enter** ou **S** no botão **Pesquisa Google**. A voz, o teclado e a leitura são os mesmos do Webvox. **V** recupera a posição anterior. **Enter** abre o quadro incorporado selecionado, e a leitura continua nele. O DVCS lê as confirmações de JavaScript e aceita **S** ou **N**. **F11** mostra a janela do WebView2. Use **Alt+Tab** para voltar à leitura. **O**, no menu, grava a fonte original do documento principal ou do quadro em leitura quando a resposta está disponível. Em um campo de arquivo da página principal ou de um quadro, informe o caminho completo e confirme com **Enter**. Selecione o botão de envio e pressione **Enter** ou **S**. [Documentação do WebView2](https://learn.microsoft.com/pt-br/microsoft-edge/webview2/)
+Abra **Webvox** no menu Iniciar ou **Webvox.exe** na pasta portátil. Após a gravação de abertura, o sintetizador anuncia “sete ponto zero”. O Webvox abre a página inicial configurada ou aguarda um comando no menu. **F1** toca a ajuda original. Para pesquisar no WebView2, pressione **T**, digite os termos e confirme com **Enter**. Pelo formulário, alcance **Pesquisar** com as setas, confirme o texto com **Enter** e use **Enter** ou **S** no botão **Pesquisa Google**. A voz, o teclado e a leitura são os mesmos do Webvox. **V** recupera a posição anterior. **Enter** abre o quadro incorporado selecionado, e a leitura continua nele. O DVCS lê as confirmações de JavaScript e aceita **S** ou **N**. A janela do WebView2 permanece oculta. Use **Ctrl+Enter** sobre um elo ou quadro para abrir o endereço no aplicativo associado do Windows. **O**, no menu, grava a fonte original do documento principal ou do quadro em leitura quando a resposta está disponível. Em um campo de arquivo da página principal ou de um quadro, informe o caminho completo e confirme com **Enter**. Selecione o botão de envio e pressione **Enter** ou **S**. [Documentação do WebView2](https://learn.microsoft.com/pt-br/microsoft-edge/webview2/)
 
-Se o Google pedir verificação, pressione **Ctrl+Page Up** e **Enter** para abrir o quadro **reCAPTCHA**. O Webvox procura a caixa **Não sou um robô** e a anuncia. Pressione **Enter** para marcá-la. Se o Google abrir uma segunda etapa, use **V**, **Ctrl+Page Up** e **Enter**. Quando o quadro oferece um botão de áudio, o Webvox posiciona o cursor nele. **F11** abre a janela do navegador se precisar interagir com a página por lá. Depois que o Google liberar os resultados, o Webvox retoma a leitura. [Ajuda da Pesquisa Google](https://support.google.com/websearch/answer/86640?hl=pt-BR) · [Opções de acessibilidade do reCAPTCHA](https://support.google.com/recaptcha/answer/6175971?hl=pt-BR)
+Se o Google pedir verificação, pressione **Ctrl+Page Up** e **Enter** para abrir o quadro **reCAPTCHA**. O Webvox procura a caixa **Não sou um robô** e a anuncia. Pressione **Enter** para marcá-la. Se o Google abrir uma segunda etapa, use **V**, **Ctrl+Page Up** e **Enter**. Quando o quadro oferece um botão de áudio, o Webvox posiciona o cursor nele. Depois que o Google liberar os resultados, o Webvox retoma a leitura. [Ajuda da Pesquisa Google](https://support.google.com/websearch/answer/86640?hl=pt-BR) · [Opções de acessibilidade do reCAPTCHA](https://support.google.com/recaptcha/answer/6175971?hl=pt-BR)
+
+### Se o navegador parar de responder
+
+- Se um script demorar durante a leitura, as setas continuam percorrendo o conteúdo já recebido. Durante a transferência de um elo, pressione **Escape** e confirme com **S** para voltar à origem.
+- Se o processo do WebView2 fechar ou deixar de responder repetidamente, o Webvox tenta reabrir o último endereço lido e o quadro selecionado. Quando o item reaparece, a leitura conserva a posição mais recente, inclusive se você tiver usado as setas durante a espera. Uma leitura pausada permanece em pausa. Use **V** para voltar à página anterior.
+- **Confira os campos antes de enviar.** A reabertura pode perder alterações locais do formulário. O Webvox não repete cliques nem reenvia formulários na recuperação. Se o site remover ou trocar o campo seguinte enquanto você já digita nele, o Webvox descarta as teclas reservadas e avisa.
+- Se a página continuar com problemas, use **R** para recarregar ou **Escape** e **T** para abrir outro endereço.
 
 Para preparar um perfil separado no Chrome, execute o primeiro comando, entre na conta na janela do Chrome e feche essa janela. O segundo comando abre o Webvox com o perfil preparado.
 
@@ -27,7 +34,7 @@ O perfil dedicado fica em `perfil-chrome` dentro da pasta de dados do Webvox e u
 
 Se um site ou proxy pedir autenticação HTTP, o Webvox informa quem solicitou as credenciais. Digite a conta, pressione Enter e digite a senha no campo oculto. Escape cancela a edição. Em caso de recusa, o Webvox anuncia o resultado e oferece uma nova tentativa.
 
-Os catálogos do Dosvox são importados no primeiro encontro de cada arquivo. O endereço preferido aparece como sugestão em **T**. Para abrir um site automaticamente, preencha **Página inicial** em **F4** e confirme ao sair. Apague esse campo para voltar a iniciar pelo menu. Um endereço passado na linha de comando tem prioridade. `--sem-importar-dosvox` usa apenas os dados da edição moderna.
+Os catálogos do Dosvox são importados no primeiro encontro de cada arquivo. Para definir a página inicial, volte ao menu com **Escape**, tecle **P**, edite o endereço e confirme com **Enter**. O Webvox sugere a página em leitura. Para iniciar pelo menu, apague o endereço e confirme. **Escape** cancela a edição. O comando **P** também atualiza a sugestão em **T** e **N**. A opção **Página inicial** em **F4** altera a mesma configuração de abertura. Um endereço passado na linha de comando tem prioridade. `--sem-importar-dosvox` usa apenas os dados da edição moderna.
 
 A leitura começa automaticamente ao abrir uma página ou um quadro. Ao pressionar uma tecla, a fala para no item atual e o Webvox executa o comando a partir dele. Use Espaço para pausar ou seguir em leitura contínua. S repete o item selecionado durante a leitura.
 
@@ -64,12 +71,11 @@ Para usar o modo Chrome com o pacote padrão, instale o Chrome e um ChromeDriver
 | Home ou I | Detalhe o item atual. Esquerda e Direita soletram, Cima e Baixo percorrem os itens e Escape volta à leitura. |
 | T | No menu, abra um endereço. Durante a leitura, ouça o título. |
 | N e A | No menu, carregue um endereço ou um arquivo local. Tecle L para ler. |
-| S e P | No menu, abra os catálogos de páginas selecionadas ou guarde o endereço preferido. |
+| S e P | No menu, abra os catálogos de páginas selecionadas ou defina a página inicial. |
 | G, O e X | No menu, grave o texto, grave a fonte do documento ou quadro em leitura ou copie o texto da página. |
 | H e E | No menu, abra o texto no editor ou prepare o envio da página por e-mail. |
 | B | No menu, carregue em lote as páginas do Buscador. Durante a leitura, vá ao próximo botão. |
 | C ou F4 | Configure áudio, proxy, editor e pastas do Webvox. |
-| F11 | Mostre a aba atual na janela do Chrome. |
 | Ctrl+Enter | Abra o elo ou quadro no aplicativo associado do Windows. |
 | Ctrl+C | Copie o endereço do último elo lido, mesmo depois de avançar para outro item. |
 | K, J e ponto | Reproduza ou pause a mídia, volte 10 segundos ou avance 10 segundos. |

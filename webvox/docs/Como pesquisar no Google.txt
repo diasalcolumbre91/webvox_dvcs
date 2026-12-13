@@ -1,7 +1,7 @@
 Como pesquisar no Google pelo Webvox
 
-1. Abra Webvox.exe na pasta Webvox. O programa começa no menu.
-2. Se você configurou uma página inicial em F4, volte ao menu com Escape.
+1. Abra Webvox.exe na pasta Webvox. Aguarde o anúncio da versão.
+2. Se você configurou uma página inicial com P ou F4, volte ao menu com Escape.
 3. Pressione T, digite o que deseja pesquisar e pressione Enter.
    Para testar, digite Dosvox UFRJ.
 4. Use Seta para Baixo e Seta para Cima para ouvir os itens dos resultados.

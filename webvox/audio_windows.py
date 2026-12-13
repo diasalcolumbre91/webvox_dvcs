@@ -1,5 +1,6 @@
 """Fila de reprodução Windows para avisos que o teclado pode interromper."""
 
+from concurrent.futures import ThreadPoolExecutor
 from concurrent.interpreters import ExecutionFailed, QueueEmpty, QueueFull, create, create_queue
 from contextlib import ExitStack, suppress
 import ctypes
@@ -112,27 +113,55 @@ class WaveHeader(ctypes.Structure):
     ]
 
 
+def pcm_format(source):
+    channels, width, rate = source.getparams()[:3]
+    block = channels * width
+    return struct.pack("<HHIIHHH", 1, channels, rate, rate * block, block, 8 * width, 0)
+
+
+# O perfil Normal usa até nove formatos distintos com aceleração. Reserve
+# mais uma saída para arquivos avulsos sem expulsar os sons de navegação.
+MAX_PCM_FORMATS = 10
+
+
+def navigation_formats(recordings):
+    formats = {}
+    for data in recordings:
+        with suppress(EOFError, wave.Error):
+            with wave.open(BytesIO(data), "rb") as source:
+                formats[pcm_format(source)] = None
+                if len(formats) == MAX_PCM_FORMATS - 1:
+                    break
+    return tuple(formats)
+
+
 class NavigationWave:
     """Conserva o PCM até o WinMM devolver o buffer com WHDR_DONE."""
 
     def __init__(self):
-        self.device = ctypes.c_void_p()
+        self.device = None
         self.header = None
-        self.format = None
+        self.devices = {}
         self.api = ctypes.windll.winmm
+
+    def prepare(self, fmt):
+        if fmt not in self.devices:
+            if len(self.devices) == MAX_PCM_FORMATS:
+                self.api.waveOutClose(self.devices.popitem()[1])
+            handle = ctypes.c_void_p()
+            if self.api.waveOutOpen(ctypes.byref(handle), -1, fmt, 0, 0, 0):
+                return None
+            self.devices[fmt] = handle
+        return self.devices[fmt]
 
     def start(self, data):
         with wave.open(BytesIO(data), "rb") as source:
-            channels, width, rate, frames = source.getparams()[:4]
-            block = channels * width
-            fmt = struct.pack("<HHIIHHH", 1, channels, rate, rate * block, block, 8 * width, 0)
-            samples = source.readframes(frames)
+            fmt = pcm_format(source)
+            samples = source.readframes(source.getnframes())
             header = WaveHeader(samples, len(samples))
-        if fmt != self.format:
-            self.close()
-            if self.api.waveOutOpen(ctypes.byref(self.device), -1, fmt, 0, 0, 0):
-                return False
-            self.format = fmt
+        self.device = self.prepare(fmt)
+        if self.device is None:
+            return False
         if self.api.waveOutPrepareHeader(self.device, ctypes.byref(header), ctypes.sizeof(header)):
             return False
         self.header = header
@@ -150,9 +179,45 @@ class NavigationWave:
 
     def close(self):
         self.release()
-        if self.format is not None:
-            self.api.waveOutClose(self.device)
-            self.format = None
+        for handle in self.devices.values():
+            self.api.waveOutClose(handle)
+        self.devices.clear()
+
+
+class NavigationChannels:
+    """Um canal livre para a próxima tecla enquanto o WinMM devolve o PCM interrompido."""
+
+    def __init__(self):
+        self.current = NavigationWave()
+        self.spare = NavigationWave()
+        self.reset = ThreadPoolExecutor(max_workers=1, thread_name_prefix="webvox-wave-reset")
+        self.pending = None
+
+    def prepare(self, *formats):
+        if self.pending is not None:
+            self.pending.result()
+            self.pending = None
+        for channel in (self.current, self.spare):
+            channel.close()
+            for fmt in formats:
+                channel.prepare(fmt)
+
+    def release(self):
+        if self.current.header is None or self.current.header.flags & 1:
+            self.current.release()
+            return
+        # waveOutReset pode aguardar um período do dispositivo. Nunca reutilize
+        # o canal nem seu buffer até a devolução pelo Windows.
+        previous = self.pending
+        self.pending = self.reset.submit(self.current.release)
+        self.current, self.spare = self.spare, self.current
+        if previous is not None:
+            previous.result()
+
+    def close(self):
+        self.reset.shutdown()
+        self.current.close()
+        self.spare.close()
 
 
 def run_wave_device(commands, changed, results, available, completed=None):
@@ -160,7 +225,7 @@ def run_wave_device(commands, changed, results, available, completed=None):
     play.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint)
     play.restype = ctypes.c_int
 
-    device = NavigationWave()
+    channels = NavigationChannels()
 
     def receive():
         while True:
@@ -171,7 +236,11 @@ def run_wave_device(commands, changed, results, available, completed=None):
                 continue
             if not command or len(command) == 4:
                 return command
+            if len(command) == 1:
+                channels.prepare(*command[0])
+                continue
             sequence, queued, samples, _, duration = command
+            device = channels.current
             started = monotonic()
             try:
                 pcm = device.start(samples)
@@ -189,7 +258,7 @@ def run_wave_device(commands, changed, results, available, completed=None):
                     break
             else:
                 put_latest(completed, (sequence, bool(accepted)))
-            device.release()
+            channels.release()
 
     def report(result):
         if results is not None:
@@ -199,7 +268,7 @@ def run_wave_device(commands, changed, results, available, completed=None):
     try:
         play_commands(receive, play, report)
     finally:
-        device.close()
+        channels.close()
 
 
 class WaveQueue:
@@ -227,6 +296,10 @@ class WaveQueue:
             self.worker.start()
             stack.callback(self.stop_worker)
             self.resources = stack.pop_all()
+
+    def prepare(self, *recordings):
+        put_latest(self.commands, (navigation_formats(recordings),))
+        kernel.SetEvent(self.changed)
 
     def submit(self, samples, *, event=None, duration_cue=None, **details):
         self.sequence += 1

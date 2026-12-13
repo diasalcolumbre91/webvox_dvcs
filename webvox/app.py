@@ -28,7 +28,7 @@ from driver import Browser, BrowserError, chrome_binary, prepare_chrome_profile
 from exportacao import PageExports
 from favoritos import BookmarkMenu, BookmarkStore, DosvoxBookmarks
 from interface import DvcsUI, navigation_keyboard
-from preferencias import expand_path, proxy_capability, request_language
+from preferencias import expand_path, home_page, proxy_capability, request_language
 from recursos import ResourceActions
 from sessao import ReadingSession
 from sons import SoundLibrary, SoundPlayer
@@ -149,12 +149,8 @@ def main():
             catalog()
             return 0
         player.prepare_navigation_sounds()
-        presentation.notice("start", "Webvox.")
+        presentation.start()
         read_ini = ui.dvcs.sintAmbiente
-        ui.page_voice = LianePageSpeech.from_dosvox(ui.speech, read_ini, cache / "liane.wav", waves,
-                                                  alternative=ui.alternative)
-        if ui.page_voice is not None:
-            stack.callback(ui.page_voice.close)
         dosvox = Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming") / "Dosvox"
         bundled_driver = ROOT / "navegador/chromedriver-win32/chromedriver.exe"
         driver = args.driver or (str(bundled_driver) if bundled_driver.is_file() else None)
@@ -188,9 +184,19 @@ def main():
         trace("browser", version=browser.capabilities["browserVersion"],
               driver=browser.capabilities.get("chrome", {}).get("chromedriverVersion"))
         worker = stack.enter_context(ThreadPoolExecutor(max_workers=1, thread_name_prefix="webvox-chrome"))
-        if not google_mode:
+        interrupts = None
+        if google_mode:
+            interrupts = stack.enter_context(ThreadPoolExecutor(max_workers=1, thread_name_prefix="webvox-cancelar"))
+            # Desbloqueie o pipe antes de aguardar o worker ao sair com Q.
+            stack.callback(browser.close)
+        else:
             stack.callback(browser.close_authentication)
-        session = ReadingSession(browser, trace, worker)
+        session = ReadingSession(browser, trace, worker, wake=ui.wake, interrupts=interrupts)
+        ui.page_voice = LianePageSpeech.from_dosvox(ui.speech, read_ini, cache / "liane.wav", waves,
+                                                  alternative=ui.alternative, wake=ui.wake,
+                                                  following_lines=session.cursor.following_lines)
+        if ui.page_voice is not None:
+            stack.callback(ui.page_voice.close)
         media = MediaCommands(ui, session)
         bookmarks = BookmarkStore(args.dados / "favoritos.sqlite3", ROOT / "config/webselec.ini")
         folder = expand_path(read_ini("WEBVOX", "DIRDOWNLOAD"))
@@ -213,14 +219,13 @@ def main():
         batch = BatchPages(ui, presentation, batch_worker, make_batch_browser, source, output)
         search_url = "https://www.google.com/search" if google_mode else DEFAULT_SEARCH
         provider = args.buscador if args.buscador is not None else search_url
-        home = read_ini("WEBVOX", "PAGINAINICIAL").strip()
         commands = NavigationCommands(ui, session, ControlActions(browser, ui, presentation, resources), presentation,
                                       catalog, bookmark_menu,
                                       PageExports(browser, ui, presentation, drafts=args.dados / "edicoes"), resources,
                                       mail, search_provider=provider, batch=batch, files=files, media=media)
         stack.enter_context(navigation_keyboard(lambda: ui.navigation_keys))
         ReadingWindow(ui, commands, presentation, session, batch=batch, files=files,
-                      media=media).run(args.pagina or home)
+                      media=media).run(args.pagina or home_page(read_ini))
         return 0
 
 

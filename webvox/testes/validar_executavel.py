@@ -247,6 +247,7 @@ def search_provider():
                 self.wfile.write(gzip.compress(source))
                 return
             elif parts.path == "/enviar-webview2":
+                self.server.upload_methods.append("GET")
                 response = """<!doctype html><title>Envio de arquivo no WebView2</title>
                 <form method="post" enctype="multipart/form-data">
                   <label for="arquivo">Arquivo do ensaio</label>
@@ -279,8 +280,105 @@ def search_provider():
                 self.server.query = parse_qs(parts.query).get("q")
                 response = "<title>Resultado de busca do ensaio</title><p>Termo recebido no servidor local.</p>"
             elif parts.path == "/elos":
+                if parts.query in {"retomada", "dialogo"}:
+                    self.server.visits += 1
+                    if self.server.visits == 2 and parts.query == "retomada":
+                        self.server.loading.set()
+                        self.server.release.wait(12)
                 response = "<title>Índice de notícias de teste</title>" + "".join(
                     f'<p><a href="/busca?q={index}">Notícia {index}</a></p>' for index in range(1, 65))
+                if parts.query == "dialogo" and self.server.visits == 2:
+                    response += "<script>if (!confirm('Retomar a leitura?')) document.body.replaceChildren();</script>"
+                if parts.query == "janela":
+                    response += """<script>
+                    let last;
+                    function checkWindow() {
+                        const status = document.visibilityState + '-' + document.hasFocus();
+                        if (last !== status) {
+                            last = status;
+                            fetch('/estado-janela?' + status, {cache:'no-store'});
+                        }
+                        requestAnimationFrame(checkWindow);
+                    }
+                    requestAnimationFrame(checkWindow);
+                    </script>"""
+            elif parts.path == "/estado-janela":
+                self.server.window_states.append(parts.query)
+                response = "ok"
+            elif parts.path == "/renderizacao":
+                self.server.visits += 1
+                response = """<!doctype html><title>Índice dinâmico</title>
+                <main hidden></main><script>
+                const main = document.querySelector('main');
+                for (let i = 1; i <= 80; i++) {
+                    const a = document.createElement('a');
+                    a.href = '/busca?q=' + i;
+                    a.textContent = 'Notícia ' + i;
+                    main.appendChild(document.createElement('p')).appendChild(a);
+                }
+                requestAnimationFrame(async () => {
+                    if (document.hidden || document.hasFocus()) return;
+                    main.hidden = false;
+                    if (await (await fetch('/atrasar-script')).text() === 'sim') {
+                        await fetch('/script-ocupado');
+                        const end = performance.now() + (location.search === '?breve' ? 2350 : 12000);
+                        while (performance.now() < end) {}
+                        main.appendChild(document.createElement('p')).textContent = 'O script terminou.';
+                    }
+                });
+                </script>"""
+            elif parts.path == "/atrasar-script":
+                self.server.loading.set()
+                response = "sim" if self.server.visits == 1 and self.server.release.wait(12) else "não"
+            elif parts.path == "/script-ocupado":
+                self.server.link_loading.set()
+                response = "ok"
+            elif parts.path == "/elo-ocupado":
+                self.server.visits += 1
+                response = """<!doctype html><title>Elo com script lento</title>
+                <a href="/busca?q=primeiro">Elo inicial</a><a href="/busca?q=seguinte">Elo seguinte</a>
+                <script>
+                document.links[0].onclick = event => {
+                    fetch('/script-ocupado');
+                    const end = performance.now() + 12000;
+                    while (performance.now() < end) {}
+                };
+                </script>"""
+            elif parts.path == "/campos-ocupados":
+                response = """<!doctype html><title>Campos em sequência</title>
+                <input aria-label="Nome" id="nome"><input type="password" aria-label="Senha" id="senha">
+                <p>Ainda sem alterações</p>
+                <script>
+                document.querySelector('#nome').addEventListener('input', () => {
+                    const end = performance.now() + 1000;
+                    while (performance.now() < end) {}
+                    if (location.search === '?remover') {
+                        document.querySelector('#senha').remove();
+                        document.querySelector('p').textContent = 'O site removeu o campo de senha.';
+                    }
+                });
+                document.querySelector('#senha').addEventListener('change', event => {
+                    const correct = document.querySelector('#nome').value === 'Ana' && event.target.value === '9xy4z';
+                    document.querySelector('p').textContent = correct ? 'Dois campos corretos' : 'Campo incorreto';
+                });
+                </script>"""
+            elif parts.path == "/mapa-grande":
+                response = """<!doctype html><title>Índice grande</title><main></main>
+                <script>
+                const main = document.querySelector('main');
+                const contents = [];
+                for (let i = 1; i <= 4000; i++)
+                    contents.push('<p><a href="/busca?q=' + i + '">Notícia ' + i + '</a></p>');
+                main.innerHTML = contents.join('');
+                if (location.search === '?recriar') {
+                    setInterval(() => main.innerHTML = contents.join(''), 300);
+                } else setInterval(() => {
+                    const now = performance.now();
+                    main.firstElementChild.firstChild.href = '/busca?q=início' + now;
+                    main.children[2000].firstChild.textContent = 'Meio ' + now;
+                    main.lastElementChild.firstChild.textContent = 'Versão ' + now;
+                }, 100);
+                </script>"""
             elif parts.path == "/perfis-de-leitura":
                 response = """<title>Página de ensaio dos perfis</title><a href="/lenta">Elo de ensaio</a>
                 <form aria-label="Cadastro de ensaio"><label for="nome">Nome</label><input id="nome" type="text">
@@ -307,6 +405,10 @@ def search_provider():
                 <h2>Seção com <span role="link" tabindex="0">Elo ARIA de título</span></h2>
                 <img alt="Mapa de teste" usemap="#teste" width="20" height="20">
                 <map name="teste"><area href="/busca" shape="rect" coords="0,0,20,20" alt="Área do mapa"></map>"""
+            elif parts.path == "/formatos-de-som":
+                response = "<title>Formatos de áudio</title>" + "".join(
+                    f'<p><b><a href="/busca">Destaque {i}</a></b></p>'
+                    f'<p><a href="/busca">Notícia {i}</a></p><hr>' for i in range(1, 34))
             elif parts.path == "/editar-area":
                 response = """<title>Editor de área de texto</title>
                 <form action="/area-recebida">
@@ -333,6 +435,9 @@ Remover linha
                 response = ("<!doctype html><title>Leitura em partes</title><p>"
                             + "O banco do parque ficava atrás de uma árvore. " * 8
                             + "Até o fim.</p><p>Parágrafo seguinte da leitura.</p>")
+            elif parts.path == "/liane-setas":
+                response = "<title>Teste de setas com a Liane</title>" + "".join(
+                    f"<p>Linha de leitura número {number}.</p>" for number in range(1, 74))
             elif parts.path == "/elos-lentos":
                 target = f"/elo-lento?{parts.query}" if parts.query in {"documento", "secundario"} else "/elo-lento"
                 response = f'<title>Índice de elos lentos</title><a href="{target}">Abrir elo lento</a><p>Item antigo.</p>'
@@ -405,6 +510,7 @@ Remover linha
             self.wfile.write(response.encode())
 
         def do_POST(self):
+            self.server.upload_methods.append("POST")
             length = int(self.headers.get("Content-Length", "0"))
             if self.path != "/enviar-webview2" or not 0 < length < 1024 * 1024:
                 self.send_error(400)
@@ -426,6 +532,9 @@ Remover linha
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         server.authentication_attempts = []
+        server.upload_methods = []
+        server.visits = 0
+        server.window_states = []
         server.query = None
         server.frame_source_ids = count(1)
         server.frame_sources = {}
@@ -631,13 +740,51 @@ def test_liane_abandons_pending_phrase(folder, data, trace_file, webview2):
         played = trace.expect(type="audio_started", event="liane")
         assert played["duration"] < 5
         device = trace.expect(type="audio_device", sequence=played["sequence"], accepted=True)
-        delay = device["time"] - selected["time"]
-        assert delay <= 0.095, delay
+        # A fala do título permite preparar tanto o parágrafo quanto a linha
+        # depois dele. Cronometre desde o envio da tecla até o aceite do som.
+        delay = device["time"] - sent
+        assert 0 <= delay <= 0.004, delay
         assert [event["sequence"] for event in trace.events() if event["type"] == "audio_started"
                 and event.get("event") == "liane" and abandoned["time"] <= event["time"] <= device["time"]] == [
                     first["sequence"], played["sequence"]]
     engine = "WebView2" if webview2 else "ChromeDriver"
-    print(f"{engine}: cortou o parágrafo longo e começou a falar a nova linha em {delay * 1000:.2f} ms.")
+    print(f"{engine}: da seta que interrompeu o parágrafo longo até o WinMM aceitar a nova fala, {delay * 1000:.2f} ms.")
+
+
+def test_liane_arrows(folder, data, trace_file, webview2):
+    with browser_fixture(folder, data, trace_file, "liane-setas", webview2=webview2,
+                         profile="resumido") as (hwnd, trace, _):
+        trace.expect(type="reading", text="Teste de setas com a Liane")
+        trace.expect(type="audio_started", event="liane")
+        # O título continua tocando enquanto a primeira linha é preparada.
+        time.sleep(0.08)
+        times = []
+        for number in range(1, 25):
+            sent = press(hwnd, 0x28)
+            trace.expect(type="reading", text=f"Linha de leitura número {number}.")
+            played = trace.expect(type="audio_started", event="liane")
+            device = trace.expect(type="audio_device", sequence=played["sequence"], accepted=True)
+            times.append(1000 * (device["time"] - sent))
+            time.sleep(0.05)
+        assert min(times) >= 0 and mean(times) <= 1 and max(times) <= 4, times
+        sent = []
+        for _ in range(48):
+            sent.append(press(hwnd, 0x28))
+            time.sleep(0.010)
+        delay = []
+        for number, start in enumerate(sent, 25):
+            selected = trace.expect(type="reading", text=f"Linha de leitura número {number}.")
+            delay.append(1000 * (selected["time"] - start))
+        played = trace.expect(type="audio_started", event="liane")
+        device = trace.expect(type="audio_device", sequence=played["sequence"], accepted=True)
+        assert min(delay) >= 0 and mean(delay) <= 1 and max(delay) <= 4, delay
+        assert device["time"] - sent[-1] <= .095
+        spoken = [event["text"] for event in trace.events() if event["time"] >= sent[1]
+                  and event["type"] == "message" and event["speak"]]
+        assert spoken == ["Linha de leitura número 72."], spoken
+    engine = "WebView2" if webview2 else "ChromeDriver"
+    print(f"{engine}: 24 setas até a Liane no WinMM, média {mean(times):.3f} ms, máximo {max(times):.3f} ms. "
+          f"Na série de 48 setas, seleção em até {max(delay):.3f} ms, sem falas intermediárias acumuladas.")
 
 
 def test_liane_reads_entire_paragraph(folder, data, trace_file, webview2):
@@ -1549,6 +1696,7 @@ def main():
                     test_interruptible_liane(folder, data, research / f"liane-{label}-{name}.jsonl", webview2)
                     test_liane_abandons_pending_phrase(folder, data, research / f"liane-pendente-{label}-{name}.jsonl",
                                                       webview2)
+                    test_liane_arrows(folder, data, research / f"liane-setas-{label}-{name}.jsonl", webview2)
                     test_liane_reads_entire_paragraph(folder, data, research / f"liane-continuada-{label}-{name}.jsonl",
                                                       webview2)
             elif options.midia:

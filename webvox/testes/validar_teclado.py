@@ -464,8 +464,11 @@ def exercise(hwnd, trace, static_page, data, ftp_address, deliveries):
     press(hwnd, 0x21)
     trace.expect(type="reading", text="Página estática de teste")
     exercise_repeat(hwnd, trace)
+    start = trace.cursor
     press(hwnd, 0x7A)
-    trace.expect(type="browser_visible")
+    press(hwnd, 0x25)
+    trace.expect(type="reading", text="Página estática de teste")
+    assert all(e["type"] != "browser_visible" for e in trace.events()[start:])
     type_text(hwnd, "q")
     trace.expect(type="audio", event="exit", file="som/Webvox/wbfim.wav")
 

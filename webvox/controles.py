@@ -1,5 +1,6 @@
 """Ativação de controles e edição usando a janela DVCS."""
 
+from enum import Enum, auto
 from functools import partial
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -84,6 +85,13 @@ def address_or_search(value, provider=DEFAULT_SEARCH):
     return urlunsplit(parts._replace(query=urlencode(parameters)))
 
 
+class ControlUpdate(Enum):
+    EDITED = auto()
+    RICH_TEXT = auto()
+    MARKED = auto()
+    UNMARKED = auto()
+
+
 class ControlActions:
     def __init__(self, browser, ui, presentation, resources=None):
         self.browser = browser
@@ -97,9 +105,9 @@ class ControlActions:
             return False
         kind = item["kind"]
         if kind == "edit":
-            return self._edit(item)
+            return self._edit(item, submit)
         if kind == "select":
-            return self._select(item)
+            return self._select(item, submit)
         if kind == "frame":
             return self._perform(partial(self.browser.enter_frame, item), submit)
         if kind == "link" and self.resources and self.resources.handle(item.get("href", "")):
@@ -114,13 +122,22 @@ class ControlActions:
         self.ui.write("Este item é apenas para leitura.")
         return False
 
-    @staticmethod
-    def _perform(action, submit):
+    def _perform(self, action, submit):
         if submit:
             submit(action)
             return "loading"
-        action()
+        self.confirm_update(action())
         return True
+
+    def confirm_update(self, outcome):
+        if outcome in (ControlUpdate.EDITED, ControlUpdate.RICH_TEXT):
+            self.ui.trace("field_updated")
+            if outcome is ControlUpdate.RICH_TEXT:
+                self.presentation.notice("ok", "OK.", interruptible=True)
+        elif outcome is ControlUpdate.MARKED:
+            self.presentation.notice("option_on", "Marcado.")
+        elif outcome is ControlUpdate.UNMARKED:
+            self.presentation.notice("option_off", "Desmarcado.")
 
     def open_external(self, item):
         if item["kind"] in {"link", "frame"} and not item.get("disabled") and self.resources:
@@ -128,7 +145,7 @@ class ControlActions:
         else:
             self.ui.write("Selecione um elo ou quadro para abrir fora do Webvox.")
 
-    def _edit(self, item):
+    def _edit(self, item, submit):
         secret = item["inputType"] == "password"
         removed = self._line_removed if multiline_input(item) else None
         initial = "" if secret else item["value"]
@@ -137,6 +154,9 @@ class ControlActions:
         value = self.ui.edit_field(initial, item.get("maxLength"), secret=secret, line_removed=removed, **options)
         if value is None or (not secret and value == initial):
             return False
+        return self._perform(partial(self._apply_edit, item, value, rich), submit)
+
+    def _apply_edit(self, item, value, rich):
         try:
             self.browser.edit(item, value)
         except BrowserError as error:
@@ -147,20 +167,17 @@ class ControlActions:
             matches = [other for other in page["items"] if other["kind"] == "edit"
                        and other.get("inputType") == item["inputType"]
                        and other.get("multiline") == item.get("multiline")
-                       and other["key"] == item["key"] and other["value"] == initial
+                       and other["key"] == item["key"] and other["value"] == item["value"]
                        and not other.get("readOnly") and not other.get("disabled")]
             if page["document"] != item["document"] or len(matches) != 1:
                 raise
             self.browser.edit(matches[0], value)
-        self.ui.trace("field_updated")
-        if rich:
-            self.presentation.notice("ok", "OK.", interruptible=True)
-        return True
+        return ControlUpdate.RICH_TEXT if rich else ControlUpdate.EDITED
 
     def _line_removed(self):
         self.presentation.notice("line_removed", "Linha removida.")
 
-    def _select(self, item):
+    def _select(self, item, submit):
         choices = item["choices"]
         self.presentation.player.notice("select")
         if item["multiple"]:
@@ -172,8 +189,9 @@ class ControlActions:
         )
         if index is None:
             return False
-        self.browser.select(choices[index])
-        marked = not (item["multiple"] and choices[index]["selected"])
-        self.presentation.notice("option_on" if marked else "option_off", "Marcado." if marked else "Desmarcado.")
-        return True
+        return self._perform(partial(self._apply_choice, choices[index], item["multiple"]), submit)
+
+    def _apply_choice(self, choice, multiple):
+        self.browser.select(choice)
+        return ControlUpdate.UNMARKED if multiple and choice["selected"] else ControlUpdate.MARKED
 

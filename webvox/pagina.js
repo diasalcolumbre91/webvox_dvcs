@@ -331,7 +331,42 @@ flush();
 tags.push("/HTML");
 push(document.documentElement, "end", "Fim da página");
 const status = performance.getEntriesByType("navigation")[0]?.responseStatus;
-return {document: state.document, url: location.href, entry: window.navigation?.currentEntry?.key,
+const page = {document: state.document, url: location.href, entry: window.navigation?.currentEntry?.key,
     title, items, status, mime: document.contentType, version: state.version, positions, controls, accessKeys, readingLines,
     quickPositions: Object.fromEntries(Object.entries(quickPositions).map(([key, values]) => [key, [...values].sort((a, b) => a - b)])),
     top: window === window.top};
+
+// Só o cliente que conserva o mapa anterior pede atualizações parciais.
+// Os índices sempre descrevem a sequência completa, inclusive após inserções.
+if (arguments[1] === true && items.length >= 256) {
+    const prior = state.previousItems;
+    const compare = prior && prior.version === arguments[0];
+    const index = new Map();
+    const changes = [];
+    let range;
+    for (let i = 0; i < items.length; i++) {
+        const row = JSON.stringify(items[i]);
+        index.set(row, i);
+        if (!compare) continue;
+        // Cada trecho intacto vira [início, fim exclusivo] no mapa anterior.
+        // Um item alterado ou novo é enviado com todos os atributos.
+        const position = prior.index.get(row);
+        if (position === undefined) {
+            range = null;
+            changes.push(items[i]);
+        } else if (range && range[1] === position) {
+            range[1]++;
+        } else {
+            range = [position, position + 1];
+            changes.push(range);
+        }
+    }
+    state.previousItems = {version: state.version, index};
+    if (compare) {
+        page.baseVersion = prior.version;
+        page.items = changes;
+    }
+} else {
+    state.previousItems = null;
+}
+return page;

@@ -107,16 +107,16 @@ def compile_google_host(archive, destination, work, *, symbols=False):
     destination.mkdir(parents=True)
     assemblies = sdk / "lib/net462"
     core = assemblies / "Microsoft.Web.WebView2.Core.dll"
-    forms = assemblies / "Microsoft.Web.WebView2.WinForms.dll"
     loader = sdk / "runtimes/win-x86/native/WebView2Loader.dll"
     compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework/v4.0.30319/csc.exe"
     executable = destination / "GoogleWebView.exe"
     debug = ["/debug:full"] if symbols else []
     subprocess.run([compiler, "/nologo", "/platform:x86", "/target:exe", f"/out:{executable}",
                     *debug,
-                    "/reference:System.Web.Extensions.dll", f"/reference:{core}", f"/reference:{forms}",
-                    SETUP / "GoogleWebView.cs", SETUP / "WebViewFrameProtocol.cs", SETUP / "WebViewAuthentication.cs"], check=True)
-    for dependency in (core, forms, loader, sdk / "LICENSE.txt", sdk / "NOTICE.txt"):
+                    "/reference:System.Web.Extensions.dll", f"/reference:{core}",
+                    SETUP / "GoogleWebView.cs", SETUP / "WebViewWindow.cs",
+                    SETUP / "WebViewFrameProtocol.cs", SETUP / "WebViewAuthentication.cs"], check=True)
+    for dependency in (core, loader, sdk / "LICENSE.txt", sdk / "NOTICE.txt"):
         copy2(dependency, destination)
     for binary in (executable, loader):
         if not pe_i386(binary):

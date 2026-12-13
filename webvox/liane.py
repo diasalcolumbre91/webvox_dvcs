@@ -5,6 +5,7 @@ from contextlib import ExitStack
 import ctypes
 from hashlib import sha256
 from io import BytesIO
+from itertools import islice
 import json
 import os
 from pathlib import Path
@@ -21,6 +22,7 @@ from voz import LIANE_API
 # A conversão dos parâmetros foi verificada com esta biblioteca x86.
 LIBRARY_SHA256 = "f926a4e82a264f7ea0024def8e0c468c7e5696d1cb20441daada4ac241812545"
 FRAGMENT_LENGTH = 320
+PREVIEW_LINES = 2
 WORD_SPACE = re.compile(r"\s+")
 
 
@@ -100,9 +102,12 @@ def serve(folder, database, base, target, requests, responses):
 
 
 class LianePageSpeech:
-    def __init__(self, folder, database, base, target, waves):
+    def __init__(self, folder, database, base, target, waves, *, wake=None, following_lines=None):
         self.configured_folder = folder
         self.waves = waves
+        self.wake = wake
+        self.following_lines = following_lines
+        self.previews = {}
         self.request = None
         self.fragments = iter(())
         self.parameters = None
@@ -120,7 +125,7 @@ class LianePageSpeech:
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="webvox-liane")
 
     @classmethod
-    def from_dosvox(cls, settings, read, target, waves, *, alternative=None):
+    def from_dosvox(cls, settings, read, target, waves, *, alternative=None, wake=None, following_lines=None):
         if sys.maxsize > 2**32:
             return None
         settings = next((voice for voice in (settings, alternative) if voice is not None
@@ -131,7 +136,8 @@ class LianePageSpeech:
         try:
             if sha256((folder / "lianelib.dll").read_bytes()).hexdigest() == LIBRARY_SHA256:
                 voice = cls(folder, read("LIANETTS", "MBROLA_DB").strip() or "br4",
-                            read("LIANETTS", "BASE").strip() or "portug", target, waves)
+                            read("LIANETTS", "BASE").strip() or "portug", target, waves,
+                            wake=wake, following_lines=following_lines)
                 voice.configured_folder = settings.liane_folder
                 return voice
         except OSError:
@@ -150,11 +156,38 @@ class LianePageSpeech:
         self.fragments = speech_fragments(text)
         self.parameters = parameters
         self.prepare_fragment()
+        if self.following_lines is not None:
+            self.prepare_following(self.following_lines(text) if self.request else ())
         return self.request is not None
 
+    def prepare_following(self, lines):
+        # Use a duração da fala atual para preparar também uma interrupção
+        # logo no início da linha seguinte. Só a seleção pode tocar o áudio.
+        previous, self.previews = self.previews, {}
+        for line in islice(lines, PREVIEW_LINES):
+            text = next(speech_fragments(line), None)
+            if not text:
+                break
+            try:
+                text.encode("mbcs")
+            except UnicodeEncodeError:
+                break
+            key = text, self.parameters
+            if key not in self.previews:
+                task = previous.pop(key, None)
+                self.previews[key] = task or self.worker.submit(self.render, *key)
+        for obsolete in previous.values():
+            obsolete.cancel()
+
     def prepare_fragment(self):
-        if (text := next(self.fragments, None)) is not None:
-            self.request = text, self.worker.submit(self.render, text, self.parameters)
+        text = next(self.fragments, None)
+        if text is None:
+            return
+        key = text, self.parameters
+        task = self.previews.pop(key, None) or self.worker.submit(self.render, *key)
+        self.request = text, task
+        if self.wake is not None:
+            task.add_done_callback(self.wake)
 
     def render(self, text, parameters):
         request = json.dumps([text, *parameters]).encode("ascii") + b"\n"

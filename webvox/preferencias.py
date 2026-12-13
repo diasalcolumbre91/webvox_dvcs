@@ -1,4 +1,4 @@
-"""Preferências de rede e arquivos do dosvox.ini."""
+"""Preferências de leitura, rede e arquivos do dosvox.ini."""
 
 from ipaddress import IPv6Address
 import os
@@ -14,10 +14,26 @@ LANGUAGE_WEIGHT = r"(?:[ \t]*;[ \t]*[qQ]=(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?))?
 HTTP_LANGUAGE = re.compile(LANGUAGE_RANGE + LANGUAGE_WEIGHT)
 
 
+HOME_PAGE = "PAGINAINICIAL"
 READING_FIELDS = (
-    ("PAGINAINICIAL", "Página inicial", 255, ""),
+    (HOME_PAGE, "Página inicial", 255, ""),
     ("MARGEADOR", "Margeador em caracteres, zero desativa", 9, "0"),
 )
+
+
+def home_page(read):
+    return read("WEBVOX", HOME_PAGE).strip()
+
+
+def save_home_page(read, write, address):
+    previous = home_page(read)
+    write("WEBVOX", HOME_PAGE, address)
+    # sintGravaAmbiente não devolve o resultado da escrita do Windows.
+    saved = home_page(read)
+    if saved != address:
+        if saved != previous:
+            write("WEBVOX", HOME_PAGE, previous)
+        raise OSError("Não foi possível gravar a página inicial no dosvox.ini.")
 
 
 def reading_margin(read):

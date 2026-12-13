@@ -238,21 +238,18 @@ class BrowserIntegration(unittest.TestCase):
         self.assertEqual((), session.cursor.page["frames"])
         self.assertEqual("Formulário dinâmico de teste", session.cursor.current["text"])
 
-    def test_showing_chrome_keeps_the_current_document_and_restores_minimized_window(self):
-        with self.assertRaisesRegex(BrowserError, "F11"):
-            self.browser.show_window()
+    def test_reading_keeps_the_chrome_window_minimized(self):
         with isolated_desktop(), Browser(visible=True, minimized=True) as browser:
             browser.navigate(self.origin("inicio.html"))
             before = browser.snapshot()
             window = browser.cdp("Browser.getWindowForTarget")
             if window["bounds"]["windowState"] != "minimized":
                 browser.cdp("Browser.setWindowBounds", windowId=window["windowId"], bounds={"windowState": "minimized"})
-            browser.show_window()
+            self.assertIsNone(browser.snapshot(since=before["version"]))
             after = browser.snapshot()
             state = browser.cdp("Browser.getWindowForTarget")["bounds"]["windowState"]
-            self.assertEqual("normal", state)
+            self.assertEqual("minimized", state)
             self.assertEqual(before["document"], after["document"])
-            browser.show_window()
 
     def test_search_combobox_stays_editable_and_submits_query(self):
         self.browser.navigate(self.origin("semantica.html"))

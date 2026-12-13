@@ -1,10 +1,12 @@
 """Operações de teclado, texto e síntese disponibilizadas pelo DVCS."""
 
+from collections import deque
 from contextlib import contextmanager
 from ctypes import wintypes
 from dataclasses import replace
 from itertools import islice
 from pathlib import Path
+from threading import get_native_id
 import ctypes
 import os
 import sys
@@ -13,17 +15,23 @@ from textwrap import TextWrapper
 
 from edicao import FieldEditor, ReviewLine, REVIEW_WORD_DIRECTIONS
 from exportacao import clipboard_text, copy_to_clipboard
-from preferencias import FILE_FIELDS, READING_FIELDS, normalize_http_language, proxy_endpoint
+from preferencias import FILE_FIELDS, HOME_PAGE, READING_FIELDS, normalize_http_language, proxy_endpoint, save_home_page
 from voz import AUDIO_FIELDS, CONFIG_RECORDINGS, SOUND_MODES, AudioSettings, LIANE_API, SpeechSettings, ini_enabled, initialize_speech
 
 
 PAGE_DISPLAY_LIMIT = 240
+NAVIGATION_SPEECH_DELAY = 0.035
 REVIEW_VERTICAL_KEYS = {b"\x00q": b"\x00H", b"\x00r": b"\x00P"}
 SHIFTED_HEADING_CHARS = b"!@#$%^"
 
 
-def translate_heading_key(message, key_state):
-    if (message.message == 0x0100 and 0x31 <= message.wParam <= 0x36 and key_state(0x10) < 0
+def filter_keyboard_message(message, key_state, navigating):
+    if message.message != 0x0100:  # WM_KEYDOWN
+        return
+    if message.wParam == 0x7A and all(key_state(key) >= 0 for key in (0x10, 0x11, 0x12)):
+        # Descarte F11 antes que o DVCS interrompa uma fala ou encerre uma edição.
+        message.message = 0  # WM_NULL
+    elif (navigating and 0x31 <= message.wParam <= 0x36 and key_state(0x10) < 0
             and key_state(0x11) >= 0 and key_state(0x12) >= 0):
         # Antes de TranslateMessage, para Shift+6 funcionar também com a tecla morta do ABNT.
         message.message = 0x0102
@@ -44,8 +52,8 @@ def navigation_keyboard(enabled):
 
     @callback_type
     def translate(code, removed, address):
-        if code >= 0 and removed == 1 and address and enabled():
-            translate_heading_key(wintypes.MSG.from_address(address), user.GetKeyState)
+        if code >= 0 and removed == 1 and address:
+            filter_keyboard_message(wintypes.MSG.from_address(address), user.GetKeyState, enabled())
         return user.CallNextHookEx(None, code, removed, address)
 
     hook = user.SetWindowsHookExW(3, translate, None, ctypes.windll.kernel32.GetCurrentThreadId())
@@ -62,12 +70,15 @@ class DvcsUI:
         sys.path.insert(0, str(module_dir))
         import dvcs
         self.dvcs = dvcs
+        self._thread_id = get_native_id()
         self.trace = trace
         self.sound_profile = sound_profile
         self.recording_interrupted = False
         self.pending_key = None
+        self._next_keys = deque()
         self.voice_requested = False
         self.navigation_text = None
+        self.last_navigation_text = None
         self.page_voice = None
         self.play_review_beep = self.dvcs.sintBip
         self.play_field_beep = self.dvcs.sintBip
@@ -120,6 +131,14 @@ class DvcsUI:
         self.dvcs.sintSom(name)
         self.recording_interrupted = self.waiting()
         return self.recording_interrupted
+
+    def save_home_page(self, address):
+        try:
+            save_home_page(self.dvcs.sintAmbiente, self.dvcs.sintGravaAmbiente, address)
+        except (OSError, UnicodeError) as error:
+            self.write(str(error))
+            return False
+        return True
 
     def configure_webvox(self, recordings=None, *, current_profile=None):
         read = self.dvcs.sintAmbiente
@@ -176,9 +195,11 @@ class DvcsUI:
                 return None
         if not self.confirm("Salvar a configuração do Webvox no dosvox.ini?"):
             return None
+        if HOME_PAGE in changed and not self.save_home_page(changed.pop(HOME_PAGE)):
+            return None
         for key, value in changed.items():
             self.dvcs.sintGravaAmbiente("WEBVOX", key, value)
-        if set(changed) - audio_keys - {"EDITOR", "PAGINAINICIAL", "MARGEADOR"}:
+        if set(changed) - audio_keys - {"EDITOR", "MARGEADOR"}:
             self.write("As mudanças de rede e diretórios entram em vigor ao reabrir o Webvox.")
         if not audio_keys.intersection(changed):
             return None
@@ -200,18 +221,49 @@ class DvcsUI:
     def key(self, blocking=True):
         if not blocking and not self.waiting():
             return None
-        key = self.pending_key or self.dvcs.dvcsLeTecla(False)
+        reserved = self.pending_key is None and self.field_keys_waiting()
+        key = self.pending_key or self._read_key()
         self.pending_key = None
-        self.trace("key", key=key.hex())
+        if not reserved:
+            self.trace("key", key=key.hex())
         return key
 
+    def _read_key(self):
+        return self._next_keys.popleft() if self._next_keys else self.dvcs.dvcsLeTecla(False)
+
+    def key_while_saving(self):
+        # Entre Enter e a confirmação do navegador a pessoa já pode digitar
+        # no campo seguinte, inclusive uma senha. Não registre esses caracteres.
+        if not self.dvcs.keyPressed():
+            return None
+        key = self.dvcs.dvcsLeTecla(False)
+        keys = self.dvcs
+        if key in (keys.ESC, b"\x06", b"\x17") or (
+                not self._next_keys and key in (keys.CIMA, keys.BAIXO, keys.DIREITA, keys.ESQUERDA)):
+            self.discard_field_keys()
+            self.trace("key", key=key.hex())
+            return key
+        self._next_keys.append(key)
+        return None
+
+    def discard_field_keys(self):
+        self.pending_key = None
+        self._next_keys.clear()
+
+    def field_keys_waiting(self):
+        return bool(self._next_keys)
+
     def waiting(self):
-        return self.pending_key is not None or self.dvcs.keyPressed()
+        return self.pending_key is not None or bool(self._next_keys) or self.dvcs.keyPressed()
 
     @staticmethod
     def wait_input(milliseconds):
         # QS_ALLINPUT e MWMO_INPUTAVAILABLE acordam o laço quando chega uma mensagem da janela.
         ctypes.windll.user32.MsgWaitForMultipleObjectsEx(0, None, milliseconds, 0x04FF, 0x0004)
+
+    def wake(self, _future):
+        # WM_NULL acorda MsgWaitForMultipleObjectsEx sem injetar teclas no DVCS.
+        ctypes.windll.user32.PostThreadMessageW(self._thread_id, 0, 0, 0)
 
     def write(self, text, speak=True):
         text = str(text).replace("\x00", "")
@@ -267,10 +319,21 @@ class DvcsUI:
         if self.voice_requested:
             self.stop_speech()
 
-    def defer_navigation_text(self, text, delay=0.035):
+    def defer_navigation_text(self, text, delay=None):
         text = str(text).replace("\x00", "")
         self.show_page_text(text)
-        self.navigation_text = text, time.monotonic() + delay
+        now = time.monotonic()
+        if delay is None:
+            delay = NAVIGATION_SPEECH_DELAY
+            # Uma seta isolada pode iniciar a síntese em segundo plano já no
+            # próximo ciclo. Durante a repetição, guarde só o último texto.
+            if self.page_voice is not None:
+                active = self.alternative if self.alternate_active else self.speech
+                if active.api == LIANE_API and (self.last_navigation_text is None
+                                                or now - self.last_navigation_text >= delay):
+                    delay = 0
+        self.last_navigation_text = now
+        self.navigation_text = text, now + delay
 
     def speak_navigation_text(self, now):
         if self.page_voice is not None:
@@ -287,6 +350,13 @@ class DvcsUI:
     def speak_native(self, text):
         self.voice_requested = True
         self.dvcs.sintetiza(text)
+
+    def announce_version(self, text):
+        self.trace("version_speech", text=text, backend="DVCS")
+        self.speak_native(text)
+        # Não sobreponha a pergunta do menu à versão nem consuma a primeira tecla.
+        while self.speaking() and not self.waiting():
+            self.wait_input(10)
 
     def speaking(self):
         return ((self.page_voice is not None and self.page_voice.speaking())
@@ -402,7 +472,7 @@ class DvcsUI:
                 self.page_voice.poll(self.speak_native, self.waiting)
                 self.wait_input(3)
             self.page_voice.cancel()
-        key = self.dvcs.dvcsLeTecla(False)
+        key = self._read_key()
         if self.voice_requested:
             self.stop_speech()
         return key

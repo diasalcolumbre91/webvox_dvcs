@@ -4,7 +4,6 @@ import argparse
 from base64 import b64decode
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from ctypes import byref, wintypes
 import json
 import os
 from pathlib import Path
@@ -12,11 +11,11 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from time import monotonic
 from unittest import TestCase
 from unittest.mock import patch
 from xml.etree import ElementTree
 
-from desktop_gui import direct_children
 from empacotar import (
     DOWNLOADS, RESEARCH, ROOT, WEBVIEW2_SDK_SHA256, WEBVIEW2_SDK_VERSION,
     compile_google_host, download_verified, unpack,
@@ -27,7 +26,9 @@ from validar_executavel import (
     test_media, test_reading_while_resources_load, test_request_language, test_webview_batch, test_webview_dialogs,
     test_webview_downloads, test_webview_frames, test_webview_source, test_webview_upload,
 )
-from windows_gui import USER, press, wait_for, windows
+from windows_gui import wait_for
+from validar_janela_webview2 import exercise_hidden_window
+from validar_recuperacao_webview2 import process_failure
 
 sys.path.insert(0, str(ROOT))
 from transporte import BrowserError
@@ -37,7 +38,7 @@ from webview2 import WebViewProcess
 OPENCOVER_VERSION = "4.7.1221"
 OPENCOVER_SHA256 = "df7ef69d6aacba567d5c5d602ac2097841f3ed5fc9633ecf4699267458a98aa8"
 OPENCOVER = RESEARCH / "testdeps-opencover" / "OpenCover.Console.exe"
-SOURCES = {"GoogleWebView.cs", "WebViewAuthentication.cs", "WebViewFrameProtocol.cs"}
+SOURCES = {"GoogleWebView.cs", "WebViewWindow.cs", "WebViewAuthentication.cs", "WebViewFrameProtocol.cs"}
 MINIMUM = 90
 
 
@@ -73,8 +74,13 @@ def exercise_protocol_recovery(folder, workspace):
         assert client.request("init")["version"] == session["version"]
         assert client.request("back")["url"] == session["state"]["url"]
         failure("unknown command", "inexistent")
+        for name in ("show", "focus"):
+            failure("unknown command", name)
         failure("invalid argument", "navigate", url="unsupported://webvox")
         failure("invalid argument", "execute", script=" ")
+        failure("invalid request", "snapshot", parameters=[])
+        assert client.request("snapshot", script="(function(n) { return n + 1; })", parameters=[1]) == 2
+        assert client.request("snapshot", parameters=[2]) == 3
         failure("javascript error", "execute", script="throw new Error('erro local de teste')", followNewWindow=True)
         failure("javascript error", "media", script="throw new Error('erro local de mídia')")
         failure("source unavailable", "originalSource")
@@ -96,6 +102,23 @@ def exercise_protocol_recovery(folder, workspace):
             reloaded = client.request("reload")
             assert first["url"] == same_address["url"] == reloaded["url"] == page
             assert len({item["navigationId"] for item in (first, same_address, reloaded)}) == 3
+            client.request("execute", script="window.frameTicks=0; requestAnimationFrame(() => frameTicks++)")
+            wait_for(lambda: client.request("execute", observing=True,
+                                           script="!document.hidden && !document.hasFocus() && frameTicks > 0"))
+            assert client.request("state", sinceRevision=client.request("state")["revision"])["url"] == page
+            failure("timeout", "execute", observing=True,
+                    script="(() => { const end = performance.now() + 1300; while (performance.now() < end) {} })()")
+            assert client.request("execute", script="42") == 42
+            # O segundo comando excede o buffer do pipe com o conector ainda
+            # ocupado no primeiro. Os dois resultados atrasados devem ser ignorados.
+            failure("transport timeout", "execute", timeout=0.30,
+                    script="(() => { const end = performance.now() + 7200; while (performance.now() < end) {} })()")
+            start = monotonic()
+            failure("transport timeout", "execute", timeout=0.45, script=" " * 16384 + "10")
+            elapsed = monotonic() - start
+            assert 0.38 < elapsed < 0.95
+            assert client.request("execute", timeout=10, script="42") == 42
+            print(f"Canal ocupado. Prazo de 450 ms atendido em {elapsed * 1000:.1f} ms e próxima resposta correta.")
             origin = f"http://127.0.0.1:{server.server_port}"
             client.request("navigate", url=origin + "/auth/cancelar")
             wait_for(lambda: client.request("state")["status"] == 401, timeout=5)
@@ -156,28 +179,12 @@ def exercise_protocol_recovery(folder, workspace):
     print("WebView2 recuperou erros de comandos, recarregou a página e manteve a autenticação desativada fora da leitura interativa.")
 
 
-def exercise_native_browser_window(folder, data, trace_file):
-    with browser_fixture(folder, data, trace_file, "busca") as (hwnd, trace, _):
-        trace.expect(type="reading", text="Resultado de busca do ensaio")
-        press(hwnd, 0x7A)
-        trace.expect(type="browser_visible")
-
-        def shown_browser():
-            owner = wintypes.DWORD()
-            USER.GetWindowThreadProcessId(hwnd, byref(owner))
-            return next((window for pid in direct_children(owner.value) for window, title, _ in windows(pid)
-                         if title == "Google no Webvox" and USER.IsWindowVisible(wintypes.HWND(window))
-                         and not USER.IsIconic(wintypes.HWND(window))), None)
-
-        host_window = wait_for(shown_browser)
-        assert USER.PostMessageW(host_window, 0x0112, 0xF060, 0)  # WM_SYSCOMMAND, SC_CLOSE
-        wait_for(lambda: not shown_browser())
-        press(hwnd, 0x7A)
-        trace.expect(type="browser_visible")
-        assert wait_for(shown_browser) == host_window
-        press(hwnd, 0x25)
-        trace.expect(type="reading", text="Resultado de busca do ensaio")
-        print("F11 abriu a janela do WebView2 e a reabriu após fechá-la, com o mesmo documento.")
+def exercise_process_recovery(folder, data, trace_file):
+    for component in ("renderizador", "navegador"):
+        profile = data / component
+        profile.mkdir()
+        with browser_fixture(folder, profile, profile / trace_file.name, "elos") as (reader, trace, server):
+            process_failure(reader, trace, server, profile, component)
 
 
 def exercise_frame_source_limits(folder, workspace):
@@ -248,7 +255,7 @@ def run_cases(folder, workspace):
         test_request_language, test_reading_while_resources_load, test_form_toggles, test_authentication,
         test_webview_dialogs, test_webview_frames, test_webview_downloads, test_webview_source,
         test_frame_source, test_http_notices, test_webview_upload, test_media, test_webview_batch,
-        test_access_keys_and_recreated_controls, exercise_native_browser_window,
+        test_access_keys_and_recreated_controls, exercise_hidden_window, exercise_process_recovery,
     )
     engine_argument = {test_reading_while_resources_load, test_form_toggles, test_authentication,
                        test_frame_source, test_http_notices, test_media, test_access_keys_and_recreated_controls}

@@ -54,13 +54,17 @@ class ReadingWindow:
         if not self.commands.reading and self.session.navigation is None and not self.menu_pending:
             self.commands.menu()
         pending_authentication = getattr(self.session.browser, "authentication_pending", lambda: False)
+        # Avisos de foco e códigos estendidos recebidos diretamente pelo DVCS
+        # não devem interromper a leitura nem a operação em curso.
+        ignored_keys = (b"\xde", b"\xdf", self.ui.dvcs.F11, b"\x00\x85")
         while True:
             if pending_authentication() is True:
                 self.presentation.interrupt_audio()
                 self.ui.stop_speech()
                 self.attempt(lambda: self.authenticate(self.session.browser))
                 continue
-            if self.session.loading_input() is True and self.session.navigation_ready():
+            saving = self.session.saving_field() is True
+            if (self.session.loading_input() is True or saving) and self.session.navigation_ready():
                 self.finish_navigation()
                 continue
             if (self.menu_pending and self.commands.returning_to_catalog() is True
@@ -70,12 +74,19 @@ class ReadingWindow:
                 self.set_reading_mode(self.attempt(self.commands.open_bookmarks))
                 continue
             self.ui.navigation_keys = self.commands.reading
-            key = self.ui.key(blocking=False)
+            if saving and self.ui.pending_key is not None:
+                key = self.ui.key_while_saving()
+                if key is None:
+                    self.ui.wait_input(2)
+                    continue
+            else:
+                key = self.ui.key(blocking=False)
             now = time.monotonic()
-            if key in (b"\xde", b"\xdf"):
+            if key in ignored_keys:
                 continue
             if key is not None:
-                if self.commands.fast_navigation(key) is True:
+                rapid = self.commands.fast_navigation(key) is True
+                if rapid:
                     self.refresh_after_keys = now + REFRESH_QUIET_PERIOD
                 else:
                     self.presentation.interrupt_audio()
@@ -91,6 +102,10 @@ class ReadingWindow:
                 if result == "quit":
                     break
                 self.set_reading_mode(result)
+                # As teclas podem chegar ainda durante o aviso da anterior.
+                # Nesse caso o laço nunca passa pelo ramo sem tecla.
+                if rapid and self.refresh_due(now):
+                    self.attempt(self.refresh)
             elif self.session.navigation_ready() is True:
                 self.finish_navigation()
             elif self.ui.speak_navigation_text(now) is True:
@@ -157,13 +172,23 @@ class ReadingWindow:
         return now >= self.refresh_deadline
 
     def refresh(self):
-        self.next_refresh = time.monotonic() + (0.15 if self.session.downloading() is True else REFRESH_INTERVAL)
+        now = time.monotonic()
+        self.next_refresh = now + (0.15 if self.session.downloading() is True else REFRESH_INTERVAL)
         self.refresh_deadline = None
         before = self.session.cursor.page
-        if self.session.observe() is True and (result := self.commands.open_verification_when_ready()) is not None:
+        updated = self.session.observe()
+        if self.session.recovery or self.session.observation_delayed is True:
+            self.next_refresh = now + 0.08
+        if updated is True and (result := self.commands.open_verification_when_ready()) is not None:
             self.set_reading_mode(result)
             return
         if location(before) != location(self.session.cursor.page):
+            if self.session.restored is True:
+                if not self.continuous and self.commands.reading and not self.ui.waiting():
+                    self.ui.write("Navegador recuperado. Confira os campos antes de enviar."
+                                  if self.session.cursor.page.get("positions", {}).get("edit")
+                                  else "Navegador recuperado.")
+                return
             self.ui.stop_speech()
             self.set_reading_mode(None)
             if not self.commands.report_http_error() and self.commands.reading:
@@ -187,7 +212,7 @@ class ReadingWindow:
                         browser.answer_alert(answer)
                     if self.session.resume_after_dialog() is True:
                         return "loading"
-                    if error.code == "authentication required":
+                    if self.session.worker is not None or error.code == "authentication required":
                         self.next_refresh = 0
                     else:
                         self.session.refresh(observe_navigation=True)

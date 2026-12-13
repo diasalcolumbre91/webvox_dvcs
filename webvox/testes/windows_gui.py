@@ -70,11 +70,15 @@ def type_text(hwnd, value):
         time.sleep(0.024)
 
 
-def go_to_page_start(hwnd):
-    # Envie o código do DVCRT para Ctrl+Page Up sem alterar o teclado do usuário.
-    for code in (0, 0x84):
-        if not USER.PostMessageA(hwnd, 0x102, code, 1):
+def send_extended_key(hwnd, code):
+    # Envie um código do DVCRT sem alterar o teclado do usuário.
+    for byte in (0, code):
+        if not USER.PostMessageA(hwnd, 0x102, byte, 1):
             raise ctypes.WinError(ctypes.get_last_error())
+
+
+def go_to_page_start(hwnd):
+    send_extended_key(hwnd, 0x84)  # Ctrl+Page Up
 
 
 def capture_bmp(hwnd, destination):

@@ -8,7 +8,6 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
-using Microsoft.Web.WebView2.WinForms;
 
 internal sealed class WebViewProtocolException : Exception
 {
@@ -26,6 +25,9 @@ internal sealed class WebViewCommand
     public string method { get; set; }
     public string url { get; set; }
     public string script { get; set; }
+    public object[] parameters { get; set; }
+    public bool observing { get; set; }
+    public long? sinceRevision { get; set; }
     public bool followNewWindow { get; set; }
     public uint? frameId { get; set; }
     public int? index { get; set; }
@@ -62,7 +64,7 @@ internal sealed class WebViewFrame
     }
 }
 
-internal sealed class GoogleWebView : Form
+internal sealed class GoogleWebView
 {
     private const int SourceLimit = 16 * 1024 * 1024;
     private const string FrameIndexScript = "(() => {" +
@@ -71,7 +73,7 @@ internal sealed class GoogleWebView : Form
     private readonly string profile;
     private readonly StreamReader input;
     private readonly StreamWriter output;
-    private readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
+    private readonly WebViewWindow window;
     private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 };
     private readonly Stopwatch lifetime = Stopwatch.StartNew();
     private readonly Dictionary<uint, WebViewFrame> frames = new Dictionary<uint, WebViewFrame>();
@@ -79,6 +81,7 @@ internal sealed class GoogleWebView : Form
     private readonly Dictionary<string, CoreWebView2DownloadOperation> downloads =
         new Dictionary<string, CoreWebView2DownloadOperation>();
     private TaskCompletionSource<bool> change = NewChangeSignal();
+    private long revision;
     private ulong navigationId;
     private ulong? domVerifiedNavigationId;
     private long sourceRevision;
@@ -93,8 +96,9 @@ internal sealed class GoogleWebView : Form
     private Task<object> pageTransfer;
     private long? sourceLength;
     private WebViewFrameProtocol frameProtocol;
-    private string browserFailure;
+    private CoreWebView2ProcessFailedKind? processFailure;
     private string version;
+    private string readerScript;
     private string downloadDirectory;
     private long downloadRevision;
     private ulong? downloadNavigationId;
@@ -102,36 +106,16 @@ internal sealed class GoogleWebView : Form
     private CoreWebView2Deferral dialogDeferral;
     private readonly WebViewAuthentication authentication;
     private TimeSpan popupUntil;
-    private bool allowActivation;
     private bool stopping;
-    private CoreWebView2 Browser { get { return view.CoreWebView2; } }
+    private CoreWebView2 Browser { get { return window.Browser; } }
 
-    private GoogleWebView(string profile, StreamReader input, StreamWriter output)
+    private GoogleWebView(WebViewWindow window, string profile, StreamReader input, StreamWriter output)
     {
+        this.window = window;
         this.profile = profile;
         this.input = input;
         this.output = output;
         authentication = new WebViewAuthentication(NotifyChange);
-        Text = "Google no Webvox";
-        Width = 1024;
-        Height = 768;
-        StartPosition = FormStartPosition.CenterScreen;
-        ShowInTaskbar = false;
-        WindowState = FormWindowState.Minimized;
-        Controls.Add(view);
-        Shown += async (sender, args) => await RunProtocol();
-    }
-
-    protected override bool ShowWithoutActivation { get { return !allowActivation; } }
-
-    protected override void OnFormClosing(FormClosingEventArgs args)
-    {
-        if (!stopping && args.CloseReason == CloseReason.UserClosing)
-        {
-            args.Cancel = true;
-            Hide();
-        }
-        base.OnFormClosing(args);
     }
 
     [STAThread]
@@ -143,8 +127,11 @@ internal sealed class GoogleWebView : Form
         Application.EnableVisualStyles();
         using (var input = new StreamReader(Console.OpenStandardInput(), utf8))
         using (var output = new StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = true })
-        using (var host = new GoogleWebView(Path.GetFullPath(args[0]), input, output))
-            Application.Run(host);
+        using (var window = new WebViewWindow())
+        {
+            var host = new GoogleWebView(window, Path.GetFullPath(args[0]), input, output);
+            window.Run(host.RunProtocol);
+        }
         return 0;
     }
 
@@ -170,7 +157,6 @@ internal sealed class GoogleWebView : Form
             stopping = true;
             FinishDialog(false);
             authentication.CancelPending();
-            Close();
         }
     }
 
@@ -183,6 +169,15 @@ internal sealed class GoogleWebView : Form
             if (command == null || String.IsNullOrEmpty(command.method))
                 throw new WebViewProtocolException("invalid request", "Informe o comando do WebView2.");
             object result = await Dispatch(command);
+            var scriptResult = result as ScriptResult;
+            if (scriptResult != null)
+            {
+                // O runtime já codificou o resultado. Evite reconstruir todo o
+                // mapa de leitura na thread da janela só para serializá-lo de novo.
+                if (scriptResult.Json.Length > json.MaxJsonLength)
+                    throw new WebViewProtocolException("result too large", "O mapa da página excede o limite de leitura.");
+                return "{\"id\":" + json.Serialize(command.id) + ",\"result\":" + scriptResult.Json + "}";
+            }
             return json.Serialize(new { id = command.id, result });
         }
         catch (WebViewProtocolException error)
@@ -210,6 +205,11 @@ internal sealed class GoogleWebView : Form
         }
         if (Browser == null)
             throw new WebViewProtocolException("not initialized", "O WebView2 ainda não foi inicializado.");
+        if (processFailure == CoreWebView2ProcessFailedKind.RenderProcessExited &&
+            (command.method == "navigate" || command.method == "transfer" || command.method == "reload" ||
+             (command.method == "back" && !command.frameId.HasValue)))
+            processFailure = null;
+        CheckProcess();
         if (command.method == "downloads")
         {
             foreach (var entry in downloads)
@@ -229,8 +229,6 @@ internal sealed class GoogleWebView : Form
                 operation.Cancel();
             return null;
         }
-        if (command.method != "state" && browserFailure != null)
-            throw new WebViewProtocolException("browser process failed", browserFailure);
         if (command.method == "alert")
             return RequireDialog().Message;
         if (command.method == "acceptAlert" || command.method == "dismissAlert")
@@ -258,6 +256,13 @@ internal sealed class GoogleWebView : Form
         switch (command.method)
         {
             case "state":
+                // Aguarde só se nenhuma transição ocorreu desde a última
+                // leitura. Devolva o canal periodicamente para cancelamento.
+                if (command.sinceRevision == revision)
+                {
+                    await Task.WhenAny(change.Task, Task.Delay(25));
+                    CheckDialog();
+                }
                 if (command.frameId.HasValue)
                     return await ReadFrameState(RequireFrame(command.frameId.Value));
                 return State();
@@ -286,10 +291,17 @@ internal sealed class GoogleWebView : Form
                 return Browser.CanGoBack ? await Navigate(Browser.GoBack) : State();
             case "reload":
                 return await Navigate(Browser.Reload);
+            case "snapshot":
+                if (!String.IsNullOrWhiteSpace(command.script))
+                    readerScript = command.script;
+                if (readerScript == null)
+                    throw new WebViewProtocolException("invalid request", "O extrator de página não foi informado.");
+                command.script = readerScript + ".apply(null, " + json.Serialize(command.parameters) + ")";
+                goto case "execute";
             case "execute":
                 if (command.frameId.HasValue)
-                    return await ExecuteInFrame(RequireFrame(command.frameId.Value), command.script, command.followNewWindow);
-                return await Execute(command.script, command.followNewWindow);
+                    return await ExecuteInFrame(RequireFrame(command.frameId.Value), command);
+                return await Execute(command);
             case "media":
                 return await MediaAction(command);
             case "originalSource":
@@ -298,15 +310,6 @@ internal sealed class GoogleWebView : Form
                 return await OriginalSource(command.url);
             case "selectFile":
                 return await SelectFile(command);
-            case "show":
-            case "focus":
-                allowActivation = true;
-                ShowInTaskbar = true;
-                WindowState = FormWindowState.Normal;
-                Show();
-                Activate();
-                view.Focus();
-                return State();
             default:
                 throw new WebViewProtocolException("unknown command", "Comando WebView2 desconhecido.");
         }
@@ -438,7 +441,7 @@ internal sealed class GoogleWebView : Form
             throw new WebViewProtocolException("webview runtime missing",
                 "Instale o Microsoft Edge WebView2 Runtime Evergreen para abrir o Webvox. Consulte o guia do pacote.");
         }
-        await view.EnsureCoreWebView2Async(environment);
+        await window.Initialize(environment);
         version = environment.BrowserVersionString;
         Browser.Settings.AreDefaultScriptDialogsEnabled = false;
         if (!String.IsNullOrEmpty(acceptLanguage))
@@ -518,7 +521,7 @@ internal sealed class GoogleWebView : Form
             {
                 popupUntil = TimeSpan.Zero;
                 // Depois do evento, o controle pode aceitar outra navegação sem reentrância.
-                BeginInvoke(new Action(() => Browser.Navigate(address.AbsoluteUri)));
+                window.BeginInvoke(new Action(() => Browser.Navigate(address.AbsoluteUri)));
             }
         };
         Browser.LaunchingExternalUriScheme += (sender, args) => args.Cancel = true;
@@ -528,10 +531,13 @@ internal sealed class GoogleWebView : Form
             {
                 case CoreWebView2ProcessFailedKind.BrowserProcessExited:
                 case CoreWebView2ProcessFailedKind.RenderProcessExited:
-                case CoreWebView2ProcessFailedKind.RenderProcessUnresponsive:
-                    browserFailure = args.ProcessFailedKind.ToString();
+                    if (processFailure != CoreWebView2ProcessFailedKind.BrowserProcessExited)
+                        processFailure = args.ProcessFailedKind;
+                    domVerifiedNavigationId = null;
                     NotifyChange();
                     break;
+                // RenderProcessUnresponsive também ocorre com scripts demorados.
+                // Os prazos das operações permitem a retomada sem invalidar a sessão.
             }
         };
         Browser.WebResourceResponseReceived += CaptureDocumentResponse;
@@ -864,11 +870,12 @@ internal sealed class GoogleWebView : Form
         return new
         {
             url = frame.Url,
+            revision,
             navigationId = frame.NavigationId.ToString(CultureInfo.InvariantCulture),
             ready = frame.Ready,
             completed = frame.Completed,
             status = frame.Status,
-            error = browserFailure ?? frame.Error,
+            error = frame.Error,
             canGoBack = Browser.CanGoBack,
             canGoForward = Browser.CanGoForward,
             topNavigationId = navigationId.ToString(CultureInfo.InvariantCulture),
@@ -947,13 +954,23 @@ internal sealed class GoogleWebView : Form
 
     private void NotifyChange()
     {
+        revision++;
         TaskCompletionSource<bool> previous = change;
         change = NewChangeSignal();
         previous.TrySetResult(true);
     }
 
+    private void CheckProcess()
+    {
+        if (processFailure == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+            throw new WebViewProtocolException("browser process failed", "O processo do WebView2 foi encerrado.");
+        if (processFailure == CoreWebView2ProcessFailedKind.RenderProcessExited)
+            throw new WebViewProtocolException("renderer exited", "O processo da página foi encerrado.");
+    }
+
     private void CheckDialog()
     {
+        CheckProcess();
         if (dialog != null)
             throw new WebViewProtocolException("unexpected alert open", "A página abriu um diálogo.");
         authentication.Check();
@@ -995,12 +1012,13 @@ internal sealed class GoogleWebView : Form
         return new
         {
             url = Browser.Source,
+            revision,
             progress = frameProtocol.Progress(),
             navigationId = navigationId.ToString(CultureInfo.InvariantCulture),
             ready,
             completed,
             status,
-            error = browserFailure ?? navigationError,
+            error = navigationError,
             canGoBack = Browser.CanGoBack,
             canGoForward = Browser.CanGoForward,
             downloadRevision,
@@ -1069,54 +1087,68 @@ internal sealed class GoogleWebView : Form
         while (!condition())
         {
             CheckDialog();
-            if (browserFailure != null)
-                throw new WebViewProtocolException("browser process failed", browserFailure);
             if (await Task.WhenAny(change.Task, timeout) == timeout)
                 throw new WebViewProtocolException("timeout", "O WebView2 não concluiu a operação a tempo.");
         }
         CheckDialog();
-        if (browserFailure != null)
-            throw new WebViewProtocolException("browser process failed", browserFailure);
     }
 
-    private async Task<object> Execute(string script, bool followNewWindow)
+    private sealed class ScriptResult
     {
-        if (String.IsNullOrWhiteSpace(script))
+        public readonly string Json;
+        public ScriptResult(string json) { Json = String.IsNullOrEmpty(json) ? "null" : json; }
+    }
+
+    private async Task<object> Execute(WebViewCommand command)
+    {
+        if (String.IsNullOrWhiteSpace(command.script))
             throw new WebViewProtocolException("invalid argument", "Informe o script do WebView2.");
-        await EnsureDocument();
-        if (followNewWindow)
+        if (command.observing)
+        {
+            if (!ready && !completed)
+                return null;
+        }
+        else
+            await EnsureDocument();
+        if (command.followNewWindow)
             popupUntil = lifetime.Elapsed + TimeSpan.FromSeconds(1);
         try
         {
-            var result = await RunScript(script);
+            var result = await RunScript(command.script, command.observing);
             if (!result.Succeeded)
                 throw new WebViewProtocolException("javascript error",
                     result.Exception == null ? "O WebView2 não conseguiu executar o script." : result.Exception.Message);
-            return json.DeserializeObject(result.ResultAsJson);
+            return new ScriptResult(result.ResultAsJson);
         }
         catch
         {
-            if (followNewWindow)
+            if (command.followNewWindow)
                 popupUntil = TimeSpan.Zero;
             throw;
         }
     }
 
-    private async Task<object> ExecuteInFrame(WebViewFrame frame, string script, bool followNewWindow)
+    private async Task<object> ExecuteInFrame(WebViewFrame frame, WebViewCommand command)
     {
-        if (String.IsNullOrWhiteSpace(script))
+        if (String.IsNullOrWhiteSpace(command.script))
             throw new WebViewProtocolException("invalid argument", "Informe o script do WebView2.");
-        await EnsureFrameDocument(frame);
-        if (followNewWindow)
+        if (command.observing)
+        {
+            if (!frame.Ready && !frame.Completed)
+                return null;
+        }
+        else
+            await EnsureFrameDocument(frame);
+        if (command.followNewWindow)
             popupUntil = lifetime.Elapsed + TimeSpan.FromSeconds(1);
         try
         {
-            string result = await RunFrameScript(frame, script, TimeSpan.FromSeconds(10));
-            return json.DeserializeObject(result);
+            string result = await RunFrameScript(frame, command.script, ScriptTimeout(command.observing));
+            return new ScriptResult(result);
         }
         catch
         {
-            if (followNewWindow)
+            if (command.followNewWindow)
                 popupUntil = TimeSpan.Zero;
             throw;
         }
@@ -1162,10 +1194,15 @@ internal sealed class GoogleWebView : Form
         }
     }
 
-    private Task<CoreWebView2ExecuteScriptResult> RunScript(string script)
+    private static TimeSpan ScriptTimeout(bool observing)
+    {
+        return TimeSpan.FromSeconds(observing ? 1 : 10);
+    }
+
+    private Task<CoreWebView2ExecuteScriptResult> RunScript(string script, bool observing = false)
     {
         CheckDialog();
-        return AwaitScript(Browser.ExecuteScriptWithResultAsync(script), TimeSpan.FromSeconds(10));
+        return AwaitScript(Browser.ExecuteScriptWithResultAsync(script), ScriptTimeout(observing));
     }
 
     private async Task<string> RunFrameScript(WebViewFrame frame, string script, TimeSpan maximum)

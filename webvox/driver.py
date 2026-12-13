@@ -70,7 +70,6 @@ class Browser:
         self.responses = None
         self.challenger = None
         self.accept_language = accept_language
-        self.visible = visible
         self._io = RLock()
         root = Path(getattr(__loader__, "archive", __file__)).resolve().parent
         self.script = (root / "pagina.js").read_text(encoding="utf-8")
@@ -129,14 +128,6 @@ class Browser:
                 with self.challenger.navigation_deadline(self.stop_loading):
                     return self.driver.request(method, route, data, timeout=AUTHENTICATION_TIMEOUT + 5)
             return self.driver.request(method, route, data, timeout=timeout)
-
-    def show_window(self):
-        if not self.visible:
-            raise BrowserError("Abra o Webvox com a janela do Chrome para usar F11.")
-        window = self.cdp("Browser.getWindowForTarget")
-        if window["bounds"].get("windowState") == "minimized":
-            self.cdp("Browser.setWindowBounds", windowId=window["windowId"], bounds={"windowState": "normal"})
-        self.cdp("Page.bringToFront")
 
     def navigate(self, address, *, transfer=None):
         try:

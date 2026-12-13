@@ -152,7 +152,7 @@ def test_web_buttons(hwnd, trace, title):
     next_button = read_at(hwnd, trace, "b")
     assert first_button["kind"] == next_button["kind"] == "button" and next_button["item"] != first_button["item"]
     assert read_at(hwnd, trace, "B")["item"] == first_button["item"]
-    trace.expect(type="message", text=f"Botão {first_button['text'].rstrip('.')}.")
+    trace.expect(type="message", text=first_button["text"])
     print(f"B e Shift+B percorreram {first_button['text']} e {next_button['text']}.", flush=True)
 
 
@@ -176,8 +176,8 @@ def test_web_checkbox(hwnd, trace, title):
     start_of_page(hwnd, trace, title)
     checkbox = read_at(hwnd, trace, "x")
     assert checkbox["kind"] == "toggle"
-    trace.expect(type="audio", event="checkbox", file="som/Webvox/Wbchkbox.wav")
-    for key, event in (("s", "on"), ("n", "off")):
+    trace.expect(type="audio", event=("boxchecked", "boxunchecked"))
+    for key, event in (("s", "boxchecked"), ("n", "boxunchecked")):
         assert read_at(hwnd, trace, key)["item"] == checkbox["item"]
         trace.expect(type="audio", event=event)
     print(f"X encontrou {checkbox['text']}. S marcou e N desmarcou com os avisos do Dosvox.", flush=True)
@@ -299,15 +299,15 @@ def test_google_search(hwnd, trace, title, *, webview2=False, strict_latency=Fal
             break
     else:
         raise AssertionError("Campo Pesquisar não apareceu na página do Google.")
-    trace.expect(type="message", text="Pesquisar. Enter confirma e Escape cancela.")
+    trace.expect(type="edit_start", multiline=False)
     type_text(hwnd, "Dosvox UFRJ\r")
-    trace.expect(type="message", text="Campo atualizado.")
+    trace.expect(type="field_updated")
     for _ in range(18):
-        press(hwnd, 0x27)
-        trace.expect(type="key", key="004d")
         control = trace.expect(type="reading")
         if control["kind"] == "button" and control["text"] == "Pesquisa Google":
             break
+        press(hwnd, 0x27)
+        trace.expect(type="key", key="004d")
     else:
         raise AssertionError("O botão Pesquisa Google não apareceu ao percorrer o formulário.")
     sent = monotonic()

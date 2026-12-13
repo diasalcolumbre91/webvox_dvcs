@@ -1,6 +1,6 @@
 """Texto e sons associados ao item selecionado."""
 
-from controles import awaits_toggle_choice, multiline_input, submit_button
+from controles import inline_input, multiline_input
 from voz import AudioSettings
 
 
@@ -70,7 +70,7 @@ class Presentation:
     def repeat_line(self, item, *, rapid=False):
         self._track_reading(item)
         self.interrupt_audio()
-        text = button_label(item["text"]) if item["kind"] == "button" else item["text"]
+        text = button_label(item["text"]) if item["kind"] == "button" and self.player.mode != "normal" else item["text"]
         if rapid:
             self.ui.stop_for_navigation()
             if not self.ui.waiting():
@@ -82,27 +82,37 @@ class Presentation:
         self._track_reading(item)
         kind = item["kind"]
         mode = self.player.mode
-        available_button = kind == "button" and not (item.get("disabled") or item.get("readOnly"))
-        signal = mode == "normal" and self.bell_links
-        link_beep = signal and kind == "link"
-        form_cue = submit_button(item) and mode in {"normal", "detalhado"}
-        button_beep = signal and available_button and not form_cue
-        item_tags = [tag for tag in item["tags"] if tag not in {"FORM", "/FORM"}]
+        link_beep = mode == "normal" and self.bell_links and kind == "link"
+        checkbox = kind == "toggle" and item.get("inputType") == "checkbox"
+        cue = None
+        if mode in {"normal", "detalhado"}:
+            if checkbox:
+                cue = "boxchecked" if item["checked"] else "boxunchecked"
+            elif kind == "button":
+                cue = "button"
+        item_tags = [tag for tag in item["tags"] if tag not in {"FORM", "/FORM", "INPUT"}]
+        editable = kind == "edit" and not item.get("disabled") and not item.get("readOnly")
+        multiline = editable and multiline_input(item)
+        if editable:
+            item_tags.append("INPUT")
+            if multiline and mode == "normal":
+                item_tags.append("INPUT")
+        elif kind == "form":
+            item_tags.append("FORM")
         quick = (rapid and kind in {"text", "link", "heading", "image", "button", "frame", "separator"}
                  and self.player.quick_tags(item_tags))
-        if rapid and not quick:
-            self.interrupt_audio()
-            self.ui.stop_speech()
-        if quick:
-            self.ui.stop_for_navigation()
-        if link_beep:
-            tags = self.player.tags(item_tags, link_beep=True)
-        elif button_beep:
-            tags = self.player.tags(item_tags, button_beep=True)
-        elif form_cue:
-            tags = self.player.tags(["FORM", *item_tags], sequential=True)
-        else:
-            tags = self.player.tags(item_tags)
+        if rapid:
+            if quick:
+                self.ui.stop_for_navigation()
+            else:
+                self.interrupt_audio()
+                self.ui.stop_speech()
+        tags = self.player.tags(item_tags, link_beep=link_beep)
+        if (mode in {"normal", "detalhado"} and inline_input(item) and item["inputType"] != "password"
+                and not item.get("value") and not self.ui.waiting()):
+            self.player.double_click("empty_field")
+        if cue and not self.ui.waiting() and not self.player.notice(cue, interruptible=True):
+            cue = None
         if self.ui.waiting():
             return
         text = item["text"]
@@ -127,31 +137,28 @@ class Presentation:
         elif kind == "frame" and verbal:
             text = "Quadro. " + text
         elif kind == "edit":
-            multiline = multiline_input(item)
-            event = "textarea" if multiline else {"password": "password", "file": "file"}.get(item["inputType"], "edit")
-            recorded = mode != "resumido" and self.player.notice(event, interruptible=True)
-            text += ". Área de texto." if multiline else ". Campo de edição."
-            if multiline and not recorded and not (item.get("disabled") or item.get("readOnly")):
-                text += " Enter abre o editor."
-            if item["value"]:
-                text += f" Valor atual: {item['value']}."
+            generic = text.casefold() in {"campo de edição", "campo de texto"}
+            if editable and generic and (mode == "detalhado" or (mode == "normal" and "INPUT" in tags)):
+                text = ""
+            if editable and mode == "detalhado":
+                label = "Campo de edição. Tecle Enter para editar." if multiline else "Campo de edição."
+                text = f"{text}. {label}" if text else label
+            if item.get("value") and item["inputType"] != "password":
+                value = item["value"].rstrip(".") + "."
+                text = (text.rstrip(".") + ". " if text else "") + value
+            if not text:
+                return
         elif kind == "toggle":
-            if mode != "resumido":
-                self.player.notice("radio" if item["inputType"] == "radio" else "checkbox", interruptible=True)
-            if not self.ui.waiting():
-                self.ui.write(text)
-                self.notice("on" if item["checked"] else "off", "Marcado." if item["checked"] else "Desmarcado.",
-                            interruptible=True)
-                if awaits_toggle_choice(item) and not self.ui.waiting():
-                    checkbox = item["inputType"] == "checkbox"
-                    if mode != "resumido":
-                        event, prompt = ("keep_checkmark", "Deixa essa marca?") if checkbox else ("select_radio", "Devo ligar?")
-                        self.notice(event, prompt, interruptible=True)
-                    if not self.ui.waiting():
-                        self.ui.write("Enter alterna. S marca e N desmarca." if checkbox else "Enter ou S seleciona.")
-            return
+            if mode != "normal" or not cue:
+                state = "Marcado" if item["checked"] else "Desmarcado"
+                if not checkbox and mode in {"normal", "detalhado"}:
+                    self.player.notice("radio", interruptible=True)
+                text = f"{text}. {state}."
         elif kind == "button":
-            text = button_label(text)
+            if mode != "normal" or not cue:
+                text = button_label(text)
+            elif text.casefold() == "botão" and not item.get("disabled"):
+                return
         elif kind == "select":
             selected = [choice["text"] for choice in item["choices"] if choice["selected"]]
             text = f"{text}. Lista de seleção." + (" Seleção: " + ", ".join(selected) if selected else "")
@@ -160,24 +167,20 @@ class Presentation:
         elif item.get("readOnly"):
             text += " Somente leitura."
         if not self.ui.waiting():
-            if link_beep or button_beep:
-                self.ui.defer_navigation_text(text, delay=0.065)
-            elif quick:
+            if quick and not (tags or cue or link_beep):
                 self.ui.defer_navigation_text(text)
-            elif kind == "edit":
-                self.ui.write(text)
             else:
                 self.ui.write_page(text)
 
-    def loading_click(self):
+    def loading_click(self, enabled=None):
         if not self.ui.speaking():
-            self.player.loading_click()
+            self.player.loading_click(enabled)
 
     def interrupt_audio(self):
         self.player.cancel_async()
 
     def access_confirmation(self):
-        if self.player.mode != "resumido" and not self.player.access_clicks():
+        if self.player.mode != "resumido" and not self.player.double_click("access_key"):
             self.notice("ok", "Atalho encontrado.", interruptible=True)
 
     def help(self):
@@ -203,12 +206,13 @@ class Presentation:
         self.ui.write("T lê o título. V volta e R recarrega. F, E, B e H saltam para formulário, campo, botão e título.")
         self.ui.write("1 a 6 saltam para títulos do nível correspondente. G salta para imagem, C para lista de seleção, "
                       "X para caixa de seleção, P para parágrafo, D para marco e O para objeto incorporado. Shift volta.")
-        self.ui.write("F2 alterna o sinal dos elos e botões.")
+        self.ui.write("F2 alterna o sinal dos elos.")
         self.notice("help_inspect", "Home detalha o item atual.")
         self.ui.write("I também detalha. Direita e Esquerda soletram. Cima e Baixo percorrem os itens. Escape volta à leitura.")
         self.notice("help_address", "F3 lê o endereço da página atual.")
-        self.ui.write("No detalhe e no endereço, F1 lê a próxima palavra, Control F1 lê a linha, "
-                      "e Home e End levam aos limites da linha.")
+        self.ui.write("Nos campos de edição, no detalhe e no endereço, F1 lê a próxima palavra, "
+                      "Control F1 lê a linha, e Home e End levam aos limites da linha.")
+        self.ui.write("Na edição, Control Y limpa a linha. Em áreas de várias linhas, F7 remove a linha atual.")
         self.notice("help_settings", "F4 abre a configuração do Webvox.")
         self.ui.write("Control F4 alterna a voz.")
         self.notice("help_find", "F5 busca e Control F5 busca a próxima ocorrência.")
@@ -221,8 +225,10 @@ class Presentation:
 
     def menu_help(self):
         self.notice("WBAJU01", "Opções do menu.")
-        for _, event, text in MENU_OPTIONS:
-            self.notice(event, text)
-        self.notice("WBAJU19", "Escape encerra o programa com confirmação.")
-        self.ui.write("Use as setas para abrir o menu. F3 edita o endereço carregado. "
-                      "F11 mostra o Chrome. F12 abre o catálogo de sons. Q encerra o programa.")
+        for key, event, text in MENU_OPTIONS:
+            if self.ui.waiting():
+                return
+            if key != b"h":  # Sequência original de ajuda em webvox.dpr.
+                self.notice(event, text)
+        if not self.ui.waiting():
+            self.notice("WBAJU19", "Escape encerra o programa com confirmação.")

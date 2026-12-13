@@ -14,6 +14,7 @@ from voz import AudioSettings
 
 
 NOTICE = {
+    "button": "BUTTON", "boxchecked": "BOXCHECKED", "boxunchecked": "BOXUNCHECKED",
     "start": "WBINIC", "exit": "WBFIM", "address": "WBPAGTRA", "settings_open": "WBSETCNF",
     "cancel": "WBDESIST", "loading": "WBTRAPAG", "load_error": "WBPAGNAO",
     "contacting": "WBCONTAC", "unsupported_protocol": "WBSOHTTP",
@@ -48,7 +49,7 @@ NOTICE = {
     "text_disk_error": "WBERRDSK",
     "source_unavailable": "WBTRAAPA", "copied": "WBBLKCPY",
     "ftp_start": "WBMINFTP", "ftp_connect": "WBCNTFTP", "ftp_directory": "WBDIRFTP",
-    "ftp_receive": "WBRECFTP", "ftp_destination": "WBSELLOC", "ftp_failed": "WBNAOCON",
+    "ftp_destination": "WBSELLOC", "ftp_failed": "WBNAOCON",
     "ftp_reply": "WBMSGSRV", "ftp_interrupted": "WBRECINT", "opening_editor": "WBABREDI",
     "editor_error": "WBERREDI", "external_open": "WBEXECAT", "external_error": "WBNAOEXE",
     "reader_error": "WBNAOLEV",
@@ -87,6 +88,14 @@ class SoundLibrary:
         self.tag_folder = self._configured_path(settings.tags, self.root / "som/Somtags")
         self.notices = {path.stem.upper(): self._override(notice_folder / path.name, path)
                         for path in self.files if path.parent.name.lower() == "webvox"}
+        self.notices.update({name.upper(): self.lookup[f"somtags/controles/{name}.wav"]
+                             for name in ("button", "boxchecked", "boxunchecked")})
+        if settings.letters:
+            letters = Path(os.path.expandvars(settings.letters)).expanduser()
+            for event, name in (("erase_left", "_apicpo"), ("erase_right", "_apfcpo"), ("erase_line", "_cpoapa")):
+                path = letters / (name + ".wav")
+                if path.is_file():
+                    self.notices[event] = path
         self.profiles = {"normal": self._profile(settings.normal_tags, "Webtags.ini"),
                          "detalhado": self._profile(settings.detailed_tags, "Webtags2.ini"),
                          "texto": {}, "resumido": {}}
@@ -164,7 +173,8 @@ class SoundPlayer:
         remaining = 1024 * 1024
         normal = self.library.profiles["normal"]
         links = set(normal.get("A HREF", ())) | set(normal.get("AREA HREF", ()))
-        for path in dict.fromkeys(path for recordings in normal.values() for path in recordings):
+        cues = [self.library.notices[key] for key in ("BUTTON", "BOXCHECKED", "BOXUNCHECKED", "WBPAGTRA", "WBQUALOP")]
+        for path in dict.fromkeys([*cues, *(path for recordings in normal.values() for path in recordings)]):
             try:
                 size = path.stat().st_size
                 if size > remaining:
@@ -228,6 +238,8 @@ class SoundPlayer:
         if path not in self.samples:
             ready = path.parent / "rapido" / path.name
             speed, compact = self.settings.fast, self.settings.compact
+            if path.parent.name == "controles":
+                speed = compact = False
             source = ready if compact and ready.is_file() else path
             try:
                 prepared = compact_pcm(source, speed) if compact and source == path else None
@@ -255,13 +267,13 @@ class SoundPlayer:
         return self.link_cues[path]
 
     def _play_samples(self, data, duration, event, **details):
-        self.queue.submit(data, event=event, **details)
-        end = time.monotonic() + duration + 0.025
-        while time.monotonic() < end:
-            if self.key_waiting():
+        sequence = self.queue.submit(data, event=event, duration_cue=duration, **details)
+        while not self.queue.played(sequence):
+            if self.key_waiting and self.key_waiting():
                 self.queue.submit(None)
                 return True
-            self.wait_input(5)
+            self.wait_input(3)
+        self.trace("cue_finished", sequence=sequence, event=event)
         return False
 
     def _play_until_key(self, path, flags, event, file):
@@ -281,37 +293,26 @@ class SoundPlayer:
         path = self.library.notices.get(NOTICE.get(event, event))
         return bool(path) and self.play(path, event, interruptible)
 
-    def tags(self, tags, *, sequential=False, link_beep=False, button_beep=False):
+    def tags(self, tags, *, link_beep=False):
         matches = [(tag, path) for tag in tags for path in self.library.profiles[self.mode].get(tag, ())]
-        cue = "button_beep" if button_beep else "link_beep" if link_beep else None
-        cue_details = {cue: True} if cue else {}
-        if cue and self.queue and not matches:
-            self._start_async(self.beep_samples, cue, **cue_details)
-            return set()
-        if self.mode == "normal" and self.queue and len(matches) == 1 and not sequential:
-            tag, path = matches[0]
-            try:
-                data, _ = self._samples(path)
-            except (OSError, ValueError, wave.Error) as error:
-                self.cancel_async()
-                self.trace("audio_error", file=self.library.relative(path), event=f"tag:normal:{tag}", error=str(error))
-                matches = []
-                if not cue:
-                    return set()
-            else:
-                if not cue:
-                    self._start_async(data, f"tag:normal:{tag}", file=self.library.relative(path))
-                    return {tag}
+        self.cancel_async()
+        if link_beep and self.queue:
+            duration = len(LINK_BEEP) / LINK_BEEP_RATE
+            if len(matches) == 1:
+                tag, path = matches[0]
                 try:
                     samples = self._link_cue(path)
+                    duration += self._samples(path)[1]
                 except wave.Error:
                     pass
+                except (OSError, ValueError) as error:
+                    self.trace("audio_error", file=self.library.relative(path), event=f"tag:{self.mode}:{tag}", error=str(error))
+                    matches = []
                 else:
-                    self._start_async(samples, f"tag:normal:{tag}", file=self.library.relative(path), **cue_details)
+                    self._play_samples(samples, duration, f"tag:{self.mode}:{tag}",
+                                       file=self.library.relative(path), link_beep=True)
                     return {tag}
-        self.cancel_async()
-        if cue and self.queue:
-            if self._play_samples(self.beep_samples, len(LINK_BEEP) / LINK_BEEP_RATE, cue, **cue_details):
+            if self._play_samples(self.beep_samples, duration, "link_beep", link_beep=True):
                 return set()
         played = set()
         for tag, path in matches:
@@ -325,8 +326,13 @@ class SoundPlayer:
         profile = self.library.profiles[self.mode]
         return self.mode in {"normal", "resumido"} and sum(len(profile.get(tag, ())) for tag in tags) <= 1
 
-    def loading_click(self):
-        if self.settings.loading_click and self.click_samples is not None:
+    def loading_beep(self):
+        self._play_samples(self.beep_samples, len(LINK_BEEP) / LINK_BEEP_RATE, "loading_beep")
+
+    def loading_click(self, enabled=None):
+        if enabled is None:
+            enabled = self.settings.loading_click
+        if enabled and self.click_samples is not None:
             self._start_async(self.click_samples, "loading_click")
 
     def review_beep(self):
@@ -336,12 +342,15 @@ class SoundPlayer:
         if self.copy_samples is not None:
             self._start_async(self.copy_samples, "copy_link")
 
-    def access_clicks(self):
+    def field_beep(self):
+        self._play_samples(self.beep_samples, len(LINK_BEEP) / LINK_BEEP_RATE, "edit_boundary")
+
+    def double_click(self, event):
         if self.copy_samples is None:
             return False
         with wave.open(BytesIO(self.copy_samples.raw), "rb") as source:
             duration = source.getnframes() / source.getframerate()
-        return self._play_samples(self.copy_samples, duration, "access_key")
+        return self._play_samples(self.copy_samples, duration, event)
 
     def _start_async(self, data, event, **details):
         self.queue.submit(data, event=event, **details)

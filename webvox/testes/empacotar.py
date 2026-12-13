@@ -146,9 +146,9 @@ def assemble(stage, go, archives, webview_sdk):
         if not pe_i386(path):
             raise RuntimeError(f"O binário precisa ser x86. Arquivo {path.name}.")
     wavs = list((ROOT / "som").rglob("*.wav"))
-    if len(wavs) != 243 or any(digest(path) != digest(stage / path.relative_to(ROOT)) for path in wavs):
+    if len(wavs) != 246 or any(digest(path) != digest(stage / path.relative_to(ROOT)) for path in wavs):
         raise RuntimeError("Os WAV do pacote divergiram dos originais.")
-    print("Aplicativo x86 com 243 WAV.", flush=True)
+    print("Aplicativo x86 com 246 WAV.", flush=True)
 
 
 def zip_portable(stage, archive):

@@ -12,6 +12,7 @@ from urllib.parse import unquote, urlsplit
 from urllib.request import url2pathname
 from uuid import UUID, uuid4
 
+from carregamento import PageTransfer
 from exportacao import staged_output
 from transporte import BrowserError
 
@@ -48,10 +49,28 @@ class WebFile:
     temporary: bool = False
 
 
+class FileTransfer(PageTransfer):
+    def __init__(self, guid, name):
+        super().__init__("", True)
+        self.guid = guid
+        self.name = name
+        self.finished = False
+
+    def progress(self, guid, received, total):
+        if self.guid == guid:
+            self.counts = received, total if total and total > 0 else None
+
+
 class DownloadInbox:
     def __init__(self, directory):
         self.directory = Path(directory)
         self.ready = SimpleQueue()
+        self.current = None
+
+    def finish(self, guid):
+        if self.current and self.current.guid == guid:
+            self.current.finished = True
+            self.current = None
 
     def received_file(self, name, mime, guid):
         return WebFile(file_name(name, mime), mime, self.directory / str(UUID(guid)), True)
@@ -78,8 +97,14 @@ class ChromeDownloads(DownloadInbox):
                 case ("Page.downloadWillBegin", url, guid, suggested):
                     mime = self.content_types.get(url) or guess_type(suggested)[0] or "application/octet-stream"
                     self.receiving[guid] = self.received_file(suggested, mime, guid)
+                    if self.current is None:
+                        self.current = FileTransfer(guid, self.receiving[guid].name)
                     began = True
+                case ("Page.downloadProgress", guid, "inProgress", received, total):
+                    if self.current:
+                        self.current.progress(guid, received, total)
                 case ("Page.downloadProgress", guid, state):
+                    self.finish(guid)
                     transfer = self.receiving.pop(guid, None)
                     if transfer is not None:
                         self.ready.put(transfer if state == "completed" else WebFile(transfer.name, transfer.mime, None))
@@ -94,8 +119,13 @@ class WebViewDownloads(DownloadInbox):
         for event in events:
             state = event["state"]
             if state == "started":
+                if self.current is None:
+                    self.current = FileTransfer(event["id"], file_name(event["name"] or "", event["mime"] or ""))
                 began = True
+            elif state == "progress" and self.current:
+                self.current.progress(event["id"], event["received"], event["total"])
             elif state in {"completed", "interrupted"}:
+                self.finish(event["id"])
                 suggested = event["name"] or ""
                 mime = media_type(event["mime"] or "") or guess_type(suggested)[0] or "application/octet-stream"
                 if state == "completed":

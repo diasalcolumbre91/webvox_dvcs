@@ -5,6 +5,7 @@ from concurrent.futures import Future
 
 from transporte import BROWSER_PROMPTS, BrowserError
 
+from carregamento import PageTransfer
 from leitura import ReadingCursor
 
 
@@ -28,6 +29,7 @@ class PendingPage:
     origin: HistoryEntry | None
     resume: tuple | None = None
     going_back: bool = False
+    transfer: PageTransfer | None = None
 
 
 def location(page):
@@ -48,6 +50,7 @@ class ReadingSession:
         self.observation = None
         self.navigation = None
         self.download_started = False
+        self.download = None
 
     def refresh(self, resume=None, observe_navigation=False):
         self.discard_observation()
@@ -78,20 +81,24 @@ class ReadingSession:
             self.observation.cancel()
             self.observation = None
 
-    def start_navigation(self, action, mode, resume=None, going_back=False):
+    def start_navigation(self, action, mode, resume=None, going_back=False, *, transfer=None):
         self.discard_observation()
         self.cancel_navigation()
         origin = self.save()
         task = self.worker.submit(self.fetch_after, action)
-        self.navigation = PendingPage(task, mode, origin, resume, going_back)
+        self.navigation = PendingPage(task, mode, origin, resume, going_back, transfer)
 
     def cancel_navigation(self):
         if self.navigation is not None:
             self.navigation.future.cancel()
             self.navigation = None
 
-    def interrupt_link(self):
+    def interrupt_load(self):
         pending = self.navigation
+        if pending is None:
+            if self.downloading():
+                self.browser.cancel_download(self.download.guid)
+            return False
         if pending.future.done():
             return False
         if not pending.future.cancel():
@@ -101,6 +108,8 @@ class ReadingSession:
         return True
 
     def restore_interrupted_link(self, origin):
+        if origin is None:
+            return None, None
         page = self.browser.snapshot()
         if location(page) != origin.location or (page.get("tab") or self.browser.handle()) != origin.tab:
             self.return_to(origin, page.get("frames", ()))
@@ -126,8 +135,17 @@ class ReadingSession:
     def loading_link(self):
         return self.navigation is not None and self.navigation.mode in {"link", "cancel_link"}
 
+    def downloading(self):
+        return self.download is not None and not self.download.finished
+
+    def transfer(self):
+        return self.navigation.transfer if self.navigation else self.download
+
+    def loading_input(self):
+        return self.loading_link() or self.downloading() or (self.navigation is not None and self.navigation.transfer is not None)
+
     def loading_page(self):
-        return self.navigation is not None and self.navigation.mode in {"read", "silent", "link"}
+        return self.downloading() or (self.navigation is not None and self.navigation.mode in {"read", "silent", "link"})
 
     def finish_navigation(self):
         request, self.navigation = self.navigation, None
@@ -137,11 +155,12 @@ class ReadingSession:
             if error.code in BROWSER_PROMPTS:
                 self.navigation = request
             raise
-        self.download_started = page.get("download_started", False)
         origin = request.origin
         if request.mode == "cancel_link":
-            self.apply(page, origin.position)
+            if origin:
+                self.apply(page, origin.position)
             return request.mode, False, outcome
+        self.download_started = page.get("download_started", False)
         arrived = location(page)
         navigated = origin is None or origin.location != arrived
         returned_to_parent = (not request.going_back and origin is not None and

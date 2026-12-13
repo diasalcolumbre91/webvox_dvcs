@@ -1,21 +1,23 @@
 """Comandos da janela de leitura e seleção do catálogo de sons."""
 
 from functools import partial
-from itertools import islice
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from apresentacao import MENU_OPTIONS
+from carregamento import PageTransfer
 from controles import (
     DEFAULT_SEARCH, GOOGLE_HOSTS, address_or_search, awaits_toggle_choice, editable_form_toggle, form_button_action,
-    inline_input, is_address, page_address,
+    inline_input, is_address, multiline_input, page_address,
 )
 from leitura import CONTROLS
+from preferencias import reading_margin
 from midia import MEDIA_KEYS
 from sessao import location
 from transporte import BROWSER_PROMPTS, BrowserError
 
 
+BROWSE_SELECTED = object()
 RECAPTCHA_HOSTS = {"www.google.com", "www.recaptcha.net"}
 ALT_LETTERS = {
     bytes((0, start + offset)): letter
@@ -45,6 +47,7 @@ class NavigationCommands:
         self.ui = ui
         self.session = session
         self.cursor = session.cursor
+        self.cursor.set_margin(reading_margin(ui.dvcs.sintAmbiente))
         self.controls = controls
         self.presentation = presentation
         self.catalog = catalog
@@ -55,7 +58,7 @@ class NavigationCommands:
         self.last_query = ""
         self.search_provider = search_provider
         self.reading = False
-        self.search_term = ""
+        self.bookmarks.search_term = ui.dvcs.sintAmbiente("WEBVOX", "TEXTOBUSCADO").casefold()
         self.verification_request = None
         key = ui.dvcs
         self.global_keys = {
@@ -69,7 +72,7 @@ class NavigationCommands:
         self.menu_keys = {
             b"t": self.open, b"n": lambda: self.open(read=False), b"a": self.open_file,
             b"v": self.back, b"r": self.reload, key.F3: self.edit_address,
-            b"s": self.open_bookmarks,
+            b"s": self.open_bookmarks, b"\x13": partial(self.open_bookmarks, manage=True),
             b"p": lambda: self.bookmarks.set_preferred(self.cursor.page),
             b"g": lambda: self.exports.save(self.cursor.page),
             b"o": lambda: self.exports.save(self.cursor.page, original=True),
@@ -111,15 +114,30 @@ class NavigationCommands:
         if media is not None:
             self.page_keys.update({key: partial(media.request, *action) for key, action in MEDIA_KEYS.items()})
 
-    def dispatch(self, key):
+    def dispatch(self, key, *, from_popup=False):
         pressed = key
         if len(key) == 1:
             key = key.lower()
-        if self.session.loading_link() and key not in (b"q", b"\x06", b"\x17"):
-            if key == self.ui.dvcs.ESC and self.session.navigation.mode == "link":
-                return self.confirm_cancel_link()
-            self.ui.write("0")
-            return None
+        if self.session.loading_input():
+            pending = self.session.navigation
+            if pending and pending.mode == "cancel_link":
+                return None
+            if key == self.ui.dvcs.ESC:
+                return self.confirm_cancel_load()
+            transfer = self.session.transfer()
+            if transfer is not None:
+                if key == b" ":
+                    transfer.clicks = not transfer.clicks
+                    self.presentation.player.loading_beep()
+                else:
+                    self.ui.write_page(transfer.report())
+                return None
+            if key not in (b"q", b"\x06", b"\x17"):
+                self.ui.write("0")
+                return None
+        if (not self.reading and not from_popup and self.session.navigation is None
+                and len(pressed) == 1 and 32 <= pressed[0] < 127):
+            self.ui.echo_option(pressed)
         action = self.global_keys.get(key)
         if action is not None:
             return action()
@@ -168,11 +186,15 @@ class NavigationCommands:
 
     def fast_navigation(self, key):
         return (self.reading and (key in self.arrows or key == self.ui.dvcs.ESQUERDA)
-                and self.presentation.player.mode in {"normal", "resumido"} and not self.session.loading_link())
+                and self.presentation.player.mode in {"normal", "resumido"} and not self.session.loading_input())
 
     def open(self, address=None, read=True):
-        if address is None:
+        prompted = address is None
+        if prompted:
             address = self._prompt_address()
+            if address is BROWSE_SELECTED:
+                address = self.bookmarks.browse()
+                read = True
             if address is None:
                 return
         if self.resources and self.resources.handle(address):
@@ -190,7 +212,8 @@ class NavigationCommands:
             return
         asynchronous = self.session.worker is not None
         if asynchronous:
-            self.session.start_navigation(partial(self.session.browser.navigate, url), "read" if read else "silent")
+            action = partial(self.session.browser.navigate, url)
+            self._start_loading(action, "read" if read else "silent", url if prompted and network else "")
         if network and not read:
             self.ui.write("Contactando...", speak=False)
         else:
@@ -209,8 +232,16 @@ class NavigationCommands:
         if read:
             return self.resume()
 
+    def _start_loading(self, action, mode, address):
+        transfer = None
+        if address and address.lower().startswith(("http://", "https://")):
+            transfer = PageTransfer(address, self.presentation.player.settings.loading_click)
+            action = partial(action, transfer=transfer)
+        self.session.start_navigation(action, mode, transfer=transfer)
+
     def finish_navigation(self):
         mode = self.session.navigation.mode
+        transfer = self.session.navigation.transfer
         try:
             mode, navigated, outcome = self.session.finish_navigation()
         except BrowserError as error:
@@ -223,12 +254,17 @@ class NavigationCommands:
                 return
         if mode == "cancel_link":
             self.presentation.notice("ftp_interrupted", "Recepção interrompida.")
-            return self.repeat()
+            if self.reading:
+                return self.repeat()
+            return
         if self.report_http_error():
             return
         if mode == "verification" and navigated:
             return self.present_verification_control()
         if self.files and self.session.download_started:
+            self.session.download = self.files.inbox.current
+            if self.session.download is not None:
+                self.session.download.clicks = transfer.clicks if transfer else self.presentation.player.settings.loading_click
             self.ui.trace("download_started")
             return
         if self.files and (mode in {"read", "silent"} or mode in {"activate", "link"} and navigated):
@@ -266,14 +302,12 @@ class NavigationCommands:
             self.ui.write(f"O servidor de {host} recusou o acesso. Erro HTTP 403.")
         else:
             self.ui.write(f"O servidor de {host} respondeu com erro HTTP {status}.")
-        if not self.reading:
-            self.menu()
         return True
 
-    def confirm_cancel_link(self):
-        self.presentation.player.notice("cancel_loading")
-        if self.ui.confirm("Cancelar o carregamento? S confirma e N continua."):
-            if self.session.interrupt_link():
+    def confirm_cancel_load(self):
+        played = self.presentation.player.notice("cancel_loading")
+        if self.ui.confirm("Cancelar o carregamento? S confirma e N continua.", speak=not played):
+            if self.session.interrupt_load():
                 return "loading"
         return None
 
@@ -332,11 +366,13 @@ class NavigationCommands:
 
     def _prompt_address(self):
         while True:
-            self.presentation.notice("address", "Informe o endereço da página.")
             value = self.ui.edit("Endereço HTTP ou HTTPS, ou caminho absoluto de um arquivo HTML.",
-                                 self.last_query or self.bookmarks.preferred(), down=self.bookmark_address)
+                                 self.last_query or self.bookmarks.preferred(), down=lambda: BROWSE_SELECTED,
+                                 announcement=partial(self.presentation.player.notice, "address", interruptible=True))
+            if value is BROWSE_SELECTED:
+                return value
             if not value or not value.strip():
-                self.presentation.notice("cancel", "Abertura cancelada.")
+                self.presentation.notice("cancel", "Abertura cancelada.", interruptible=True)
                 return None
             value = value.strip()
             if value == "?":
@@ -351,15 +387,11 @@ class NavigationCommands:
                 self.last_query = value
             return address
 
-    def bookmark_address(self):
-        selected = []
-        self.bookmarks.open(self.cursor.page, selected.append)
-        return selected[0] if selected else None
+    def open_bookmarks(self, *, manage=False):
+        return self.bookmarks.open(self.cursor.page, self.open, manage=manage)
 
-    def open_bookmarks(self):
-        self.bookmarks.open(self.cursor.page, self.open)
-        if self.reading:
-            return self.continuous()
+    def returning_to_catalog(self):
+        return self.bookmarks.resume_pending is True
 
     def open_file(self):
         self.presentation.player.notice("local_file")
@@ -382,12 +414,9 @@ class NavigationCommands:
 
     def menu(self):
         self.reading = False
-        if self.session.navigation is not None:
-            self.session.navigation.mode = "silent"
-        self.presentation.player.notice("menu_choice", interruptible=True)
-        if self.ui.waiting():
-            return
-        self.ui.write("Menu do Webvox. T abre página, L retoma leitura, F1 ajuda, Q sai.")
+        played = self.presentation.player.notice("menu_choice", interruptible=True)
+        if not self.ui.waiting():
+            self.ui.write("Menu do Webvox." if played else "Qual a sua opção?", speak=not played)
 
     def choose_main_menu(self):
         options = [(key, sound, text) for key, sound, text in MENU_OPTIONS
@@ -395,7 +424,7 @@ class NavigationCommands:
         notices = self.presentation.player.library.notices
         chosen = self.ui.popup("Menu do Webvox", [(text, notices.get(sound)) for _, sound, text in options])
         if chosen is not None:
-            return self.dispatch(options[chosen][0])
+            return self.dispatch(options[chosen][0], from_popup=True)
 
     def help(self):
         if self.reading:
@@ -410,6 +439,7 @@ class NavigationCommands:
             self.presentation.configure(settings)
             self.presentation.player.configure(settings)
             self.presentation.player.prepare_navigation_sounds()
+        self.cursor.set_margin(reading_margin(self.ui.dvcs.sintAmbiente))
 
     def change_voice(self):
         profile = self.ui.change_voice()
@@ -420,23 +450,26 @@ class NavigationCommands:
 
     def escape(self):
         if self.reading:
-            self.menu()
+            self.reading = False
+            if self.session.navigation is not None:
+                self.session.navigation.mode = "silent"
         else:
-            self.presentation.player.notice("confirm_exit")
-            if self.ui.confirm("Sair do Webvox? S ou Enter confirma. N ou Escape cancela."):
+            played = self.presentation.player.notice("confirm_exit", interruptible=True)
+            if self.ui.confirm("Sair do Webvox? S ou Enter confirma. N ou Escape cancela.", speak=not played):
                 return self.quit()
+            self.ui.stop_speech()
 
     def move(self, direction, kinds=None, label=None, continuous=False, rapid=False, *, quick=None):
         target = self.cursor.move(direction, kinds, quick=quick)
         if target:
             self.presentation.announce(target, rapid=rapid)
+            if inline_input(target):
+                self.activate()
+                return False
             if not self.ui.waiting():
-                if direction > 0 and inline_input(target):
-                    self.activate()
-                    return False
                 if form_button_action(target, self.cursor.page["url"]):
                     return False
-                if continuous and awaits_toggle_choice(target):
+                if continuous and (awaits_toggle_choice(target) or multiline_input(target)):
                     return False
             return True
         if continuous:
@@ -460,7 +493,13 @@ class NavigationCommands:
         self.presentation.announce(self.cursor.edge(last))
 
     def jump(self, direction):
-        self.presentation.announce(self.cursor.jump_paragraphs(direction))
+        self.cursor.jump_paragraphs(direction)
+        self.read_destination()
+
+    def read_destination(self):
+        self.repeat()
+        if inline_input(self.cursor.current):
+            self.activate()
 
     def inspect_item(self):
         self.presentation.notice("inspect_spell", "Use as setas para soletrar. Escape volta à leitura.")
@@ -482,8 +521,7 @@ class NavigationCommands:
                 return
 
     def review_page(self):
-        items = islice(self.cursor.page["items"], self.cursor.index, None)
-        self.ui.review_screen(item["text"] for item in items)
+        self.ui.review_screen(self.cursor.review_lines())
         return self.continuous()
 
     def repeat(self, *, rapid=False):
@@ -554,8 +592,9 @@ class NavigationCommands:
         options = {"checked": checked} if checked is not None else {}
         if self.session.worker is not None:
             mode = mode or ("link" if self.cursor.current["kind"] == "link" else "activate")
-            result = self.controls.activate(self.cursor.current,
-                                            lambda action: self.session.start_navigation(action, mode), **options)
+            address = item.get("href") if mode == "link" else None
+            submit = partial(self._start_loading, mode=mode, address=address)
+            result = self.controls.activate(item, submit, **options)
         else:
             result = self.controls.activate(self.cursor.current, **options)
         if form_action == "submit" and result:
@@ -566,10 +605,12 @@ class NavigationCommands:
             return result
         if result and self.session.refresh_after_action(before):
             if before.location != location(self.cursor.page):
+                self.ui.pending_key = None
                 if mode == "verification":
                     return self.present_verification_control()
                 return self.resume()
-            self.repeat()
+            if item["kind"] != "edit":
+                self.repeat()
 
     def back(self):
         mode = "read" if self.reading else "silent"
@@ -617,15 +658,17 @@ class NavigationCommands:
             term = self.ui.edit("Procurar texto na representação da página.")
             if not term:
                 return
-            self.search_term = term.casefold()
-        if not self.search_term:
+            self.bookmarks.search_term = term.casefold()
+        search_term = self.bookmarks.search_term
+        if not search_term:
             self.ui.write("Use F5 para informar o texto a buscar.")
             return
         items = self.cursor.page["items"]
         for index in range(self.cursor.index + repeat, len(items)):
-            if self.search_term in items[index]["text"].casefold():
+            if search_term in items[index]["text"].casefold():
                 self.cursor.index = index
-                self.repeat()
+                self.cursor.focus_term(search_term)
+                self.read_destination()
                 return
         self.presentation.notice("find_missing", "Texto não encontrado a partir desta posição.", interruptible=True)
 
@@ -638,7 +681,7 @@ class NavigationCommands:
     def toggle_bell(self):
         self.presentation.bell_links = not self.presentation.bell_links
         state = "ativado" if self.presentation.bell_links else "desativado"
-        self.ui.write(f"Sinal de elos e botões {state}.")
+        self.ui.write(f"Sinal de elos {state}.")
 
     @staticmethod
     def continuous():

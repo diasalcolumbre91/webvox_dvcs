@@ -45,6 +45,11 @@ def profile(filename):
         snapshot = browser.execute(source + "\n//# sourceURL=webvox-reader.js")
         if filename == "semantica.html":
             verify_semantics(snapshot)
+        if filename == "editores.html":
+            fields = [i for i in snapshot["items"] if i["kind"] == "edit"]
+            assert [i["text"] for i in fields] == ["Mensagem", "Notas", "Rascunho"]
+            assert fields[0]["value"] == "" and fields[1]["value"] == "Uma\n\nOutra"
+            assert not fields[2]["inlineSearch"] and "Oculto auxiliar" not in str(snapshot)
         if filename == "sem-titulo.html":
             assert snapshot["items"][0]["text"] == "Início da página"
         if filename == "quadros.html":
@@ -142,7 +147,7 @@ def profile_media():
 
 
 def main():
-    fixtures = ("inicio.html", "dinamica.html", "semantica.html", "sem-titulo.html", "quadros.html")
+    fixtures = ("inicio.html", "dinamica.html", "semantica.html", "editores.html", "sem-titulo.html", "quadros.html")
     with ThreadPoolExecutor(max_workers=len(fixtures)) as executor:
         functions = list(executor.map(profile, fixtures))
     path = ROOT / "pesquisa" / "cobertura-v8.json"

@@ -14,6 +14,17 @@ LANGUAGE_WEIGHT = r"(?:[ \t]*;[ \t]*[qQ]=(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?))?
 HTTP_LANGUAGE = re.compile(LANGUAGE_RANGE + LANGUAGE_WEIGHT)
 
 
+READING_FIELDS = (
+    ("PAGINAINICIAL", "Página inicial", 255, ""),
+    ("MARGEADOR", "Margeador em caracteres, zero desativa", 9, "0"),
+)
+
+
+def reading_margin(read):
+    value = read("WEBVOX", "MARGEADOR").strip()
+    return int(value) if value.isdecimal() and len(value) <= 9 else 0
+
+
 FILE_FIELDS = (
     ("COMPROXY", "Usar proxy HTTP, S ou N", 1, "N"),
     ("ENDERPROXY", "Endereço do proxy", 128, ""),

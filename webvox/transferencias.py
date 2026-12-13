@@ -87,22 +87,24 @@ class TransferProgress:
     def __init__(self, ui):
         self.ui = ui
         self.total = 0
-        self.beep = True
-        self.next_beep = 0
+        self.clicks = ui.audio.loading_click
+        self.next_click = 0
 
     def __call__(self, size):
         key = self.ui.key(blocking=False)
         if key == b"\x1b":
             raise TransferCancelled
         if key == b" ":
-            self.beep = not self.beep
+            self.clicks = not self.clicks
         elif key and key not in (b"\xde", b"\xdf"):
             self.ui.write(f"{self.total} bytes recebidos.")
         self.total += size
         now = monotonic()
-        if size and self.beep and now >= self.next_beep:
-            self.ui.dvcs.sintBip()
-            self.next_beep = now + 1
+        if size and self.clicks and now >= self.next_click:
+            self.ui.trace("audio_started", event="loading_click", backend="DVCS")
+            self.ui.dvcs.sintClek()
+            self.ui.trace("audio", event="loading_click", backend="DVCS")
+            self.next_click = now + 1
 
 
 class FtpDownloads:
@@ -132,13 +134,13 @@ class FtpDownloads:
         if overwrite and not self.ui.confirm(f"Substituir {destination}?"):
             return
 
-        self.presentation.notice("ftp_connect", "Contactando servidor FTP.")
-        self.ui.write(request.host)
         if request.directory:
+            self.presentation.notice("ftp_connect", "Contactando servidor FTP.")
+            self.ui.write(request.host)
             self.presentation.notice("ftp_directory", "Recebendo diretório remoto.")
+            self.ui.write(request.path)
         else:
-            self.presentation.notice("ftp_receive", "Recebendo arquivo.")
-        self.ui.write(request.path + ". Escape cancela. Espaço alterna o bip. Outra tecla informa o total.")
+            self.ui.write(request.host + request.path, speak=False)
         progress = TransferProgress(self.ui)
         try:
             with staged_output(destination, replace=overwrite) as file:

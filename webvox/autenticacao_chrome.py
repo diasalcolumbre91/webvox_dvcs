@@ -35,6 +35,7 @@ class ChromeAuthentication:
         self.sequence = 0
         self.closed = False
         self.initial_tab = tab
+        self.transfer = None
         self.ready = Future()
         self.socket = self.connect(debugger)
         self.reader = Thread(target=self.read, name="webvox-autenticacao-chrome", daemon=True)
@@ -101,7 +102,10 @@ class ChromeAuthentication:
             self.disconnect()
 
     def handle_event(self, session, method, params):
-        if method == "Target.attachedToTarget":
+        if method.startswith("Network."):
+            if (tracker := self.transfer) is not None:
+                tracker.receive(method, params)
+        elif method == "Target.attachedToTarget":
             self.attach(params["sessionId"], params["targetInfo"]["targetId"])
         elif method == "Target.detachedFromTarget":
             self.detach(params["sessionId"])
@@ -136,6 +140,7 @@ class ChromeAuthentication:
                 else:
                     self.ready.set_exception(error)
 
+        self.send("Network.enable", session=session)
         self.send("Fetch.enable", session=session, track=True, handleAuthRequests=True,
                   patterns=[{"resourceType": "Document"}]).add_done_callback(finish)
 

@@ -8,6 +8,7 @@ from pathlib import Path
 from random import Random
 from threading import Event, Thread
 from time import monotonic
+import struct
 import wave
 import winsound
 
@@ -103,23 +104,102 @@ def play_commands(receive, play, report):
         play(None, None, 0)
 
 
-def run_wave_device(commands, changed, results, available):
+class WaveHeader(ctypes.Structure):
+    _fields_ = [
+        ("data", ctypes.c_char_p), ("size", ctypes.c_uint), ("recorded", ctypes.c_uint),
+        ("user", ctypes.c_size_t), ("flags", ctypes.c_uint), ("loops", ctypes.c_uint),
+        ("next", ctypes.c_void_p), ("reserved", ctypes.c_size_t),
+    ]
+
+
+class NavigationWave:
+    """Conserva o PCM até o WinMM devolver o buffer com WHDR_DONE."""
+
+    def __init__(self):
+        self.device = ctypes.c_void_p()
+        self.header = None
+        self.format = None
+        self.api = ctypes.windll.winmm
+
+    def start(self, data):
+        with wave.open(BytesIO(data), "rb") as source:
+            channels, width, rate, frames = source.getparams()[:4]
+            block = channels * width
+            fmt = struct.pack("<HHIIHHH", 1, channels, rate, rate * block, block, 8 * width, 0)
+            samples = source.readframes(frames)
+            header = WaveHeader(samples, len(samples))
+        if fmt != self.format:
+            self.close()
+            if self.api.waveOutOpen(ctypes.byref(self.device), -1, fmt, 0, 0, 0):
+                return False
+            self.format = fmt
+        if self.api.waveOutPrepareHeader(self.device, ctypes.byref(header), ctypes.sizeof(header)):
+            return False
+        self.header = header
+        if self.api.waveOutWrite(self.device, ctypes.byref(header), ctypes.sizeof(header)):
+            self.release()
+            return False
+        return True
+
+    def release(self):
+        if self.header is not None:
+            if not self.header.flags & 1:
+                self.api.waveOutReset(self.device)
+            self.api.waveOutUnprepareHeader(self.device, ctypes.byref(self.header), ctypes.sizeof(self.header))
+            self.header = None
+
+    def close(self):
+        self.release()
+        if self.format is not None:
+            self.api.waveOutClose(self.device)
+            self.format = None
+
+
+def run_wave_device(commands, changed, results, available, completed=None):
     play = ctypes.windll.winmm.PlaySoundW
     play.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint)
     play.restype = ctypes.c_int
 
+    device = NavigationWave()
+
     def receive():
         while True:
             kernel.WaitForSingleObject(changed, INFINITE)
-            with suppress(QueueEmpty):
-                return commands.get_nowait()
+            try:
+                command = commands.get_nowait()
+            except QueueEmpty:
+                continue
+            if not command or len(command) == 4:
+                return command
+            sequence, queued, samples, _, duration = command
+            started = monotonic()
+            try:
+                pcm = device.start(samples)
+            except (EOFError, wave.Error):
+                pcm = False
+            # Gravações comprimidas continuam a cargo do decodificador do Windows.
+            accepted = pcm or play(samples, None, winsound.SND_MEMORY | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+            returned = monotonic()
+            report((sequence, queued, started, returned, bool(accepted), False))
+            while accepted and (not device.header.flags & 1 if pcm else monotonic() < returned + duration + 0.075):
+                if kernel.WaitForSingleObject(changed, 3) == 0 and not commands.empty():
+                    if not pcm:
+                        play(None, None, 0)
+                    kernel.SetEvent(changed)
+                    break
+            else:
+                put_latest(completed, (sequence, bool(accepted)))
+            device.release()
 
     def report(result):
         if results is not None:
             put_latest(results, result)
             kernel.SetEvent(available)
 
-    play_commands(receive, play, report)
+    try:
+        play_commands(receive, play, report)
+    finally:
+        device.close()
 
 
 class WaveQueue:
@@ -127,6 +207,7 @@ class WaveQueue:
         self.trace = trace
         self.sequence = 0
         self.commands = create_queue(1)
+        self.completed = create_queue(1)
         self.results = create_queue(256) if trace is not None else None
         with ExitStack() as stack:
             self.changed = make_win_event(stack)
@@ -135,7 +216,7 @@ class WaveQueue:
             stack.callback(self.interpreter.close)
             location = Path(getattr(__loader__, "archive", Path(__file__).parent)).resolve()
             self.interpreter.prepare_main(audio_path=str(location), commands=self.commands, changed=self.changed,
-                                          results=self.results, available=self.available)
+                                          results=self.results, available=self.available, completed=self.completed)
             self.interpreter.exec("import sys; sys.path.insert(0, audio_path); from audio_windows import run_wave_device")
             if trace is not None:
                 self.finished = Event()
@@ -147,19 +228,31 @@ class WaveQueue:
             stack.callback(self.stop_worker)
             self.resources = stack.pop_all()
 
-    def submit(self, samples, *, event=None, **details):
+    def submit(self, samples, *, event=None, duration_cue=None, **details):
         self.sequence += 1
         data = bytes(samples) if samples is not None else None
         if self.trace is not None and event is not None:
             kind = "audio_stop_requested" if samples is None else "audio_started"
             self.trace(kind, event=event, backend="WinMM assíncrono", sequence=self.sequence, **details)
-        put_latest(self.commands, (self.sequence, monotonic(), data, samples is None and event is not None))
+        command = (self.sequence, monotonic(), data, samples is None and event is not None)
+        put_latest(self.commands, command if duration_cue is None else (*command, duration_cue))
         kernel.SetEvent(self.changed)
         return self.sequence
 
+    def played(self, sequence):
+        with suppress(QueueEmpty):
+            number, accepted = self.completed.get_nowait()
+            if sequence == number:
+                if not accepted:
+                    raise RuntimeError("O Windows recusou o áudio.")
+                return True
+        if not self.worker.is_alive():
+            raise RuntimeError("A fila de áudio foi encerrada.")
+        return False
+
     def run(self):
         try:
-            self.interpreter.exec("run_wave_device(commands, changed, results, available)")
+            self.interpreter.exec("run_wave_device(commands, changed, results, available, completed)")
         except ExecutionFailed as error:
             if self.trace is not None:
                 self.trace("audio_error", error=str(error))

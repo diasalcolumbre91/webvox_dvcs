@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><title>Áreas independentes</title>
+<div>
+    <div id="primeiro" aria-label="Mensagem" role="textbox" aria-multiline="true" contenteditable="true"><p><br></p></div>
+    <div contenteditable="true" tabindex="-1" style="position:absolute;left:-10000px;height:1px;width:0;overflow:hidden">Oculto auxiliar</div>
+    <div id="segundo" tabindex="-1" contenteditable="true" aria-label="Notas"><p>Uma</p><p><br></p><p>Outra</p></div>
+</div>
+<button id="send" disabled>Enviar mensagem</button>
+<textarea rows="1" aria-label="Rascunho"></textarea>
+<script>
+let presses = 0;
+const message = document.querySelector("#primeiro");
+message.addEventListener("input", () => document.querySelector("#send").disabled = !message.textContent);
+message.addEventListener("keydown", e => { if (e.key === "Enter") presses++; });
+document.querySelector("#send").addEventListener("click", () => presses++);
+</script></html>

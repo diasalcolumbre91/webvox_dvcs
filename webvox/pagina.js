@@ -48,7 +48,7 @@ const audibleTags = new Set(["CENTER", "P", "B", "I", "HR", "MARQUEE", "CAPTION"
     "IMG", "UL", "OL", "AREA HREF", "FRAMESET", "FORM", "INPUT", "SELECT"]);
 const typeLabels = {
     checkbox: "caixa de seleção", radio: "botão de opção", password: "campo de senha",
-    submit: "botão de submissão", reset: "botão de reiniciar", button: "botão",
+    submit: "Enviar", reset: "Limpar", button: "botão",
     textarea: "campo de texto multilinha", file: "arquivo",
 };
 const landmarkRoles = new Set(["banner", "complementary", "contentinfo", "main", "navigation", "search"]);
@@ -109,9 +109,32 @@ function name(element) {
             element instanceof HTMLInputElement
                 ? (["button", "submit", "reset"].includes(element.type) ? element.value : "") ||
                   element.alt || ""
-                : (element.tagName === "FORM" ? "" : visibleText(element)) ||
-                  [...element.querySelectorAll("img[alt]")].map(image => image.alt).join(" ")
+                : (element.tagName === "FORM" || element.getAttribute("role") === "form" ? "" : visibleText(element)) ||
+                  compact([...element.querySelectorAll("img[alt]")].map(image => image.alt).join(" "))
         ) || compact(element.getAttribute("alt")) || compact(element.title) || compact(element.getAttribute("placeholder"));
+}
+
+function editorHelper(element) {
+    if (element.getAttribute("tabindex") !== "-1" || element.hasAttribute("role") ||
+        element.hasAttribute("aria-label") || element.hasAttribute("aria-labelledby")) return false;
+    const rect = element.getBoundingClientRect();
+    if (rect.width > 1 || rect.height > 1 || (rect.right >= 0 && rect.bottom >= 0)) return false;
+    return [...element.parentNode.children].some(sibling =>
+        sibling !== element && sibling.isContentEditable && sibling.getClientRects().length > 0);
+}
+
+function editorText(element) {
+    // Um parágrafo vazio com BR ocupa uma linha. innerText no pai duplica a separação dos P.
+    const children = [...element.childNodes];
+    // Em um bloco inicialmente vazio o navegador pode deixar a primeira linha como texto direto.
+    const first = children[0]?.nodeType === Node.TEXT_NODE ? 1 : 0;
+    const blocks = children.slice(first);
+    if (blocks.length && blocks.every(child => ["P", "DIV"].includes(child.nodeName))) {
+        const lines = blocks.map(child => child.innerText === "\n" ? "" : child.innerText);
+        if (first) lines.unshift(children[0].data);
+        return lines.join("\n");
+    }
+    return element.innerText === "\n" ? "" : element.innerText;
 }
 
 function itemForControl(element, tag, role) {
@@ -151,7 +174,11 @@ function itemForControl(element, tag, role) {
             buttons.includes(inputType) ? "button" : "edit";
         push(element, kind, label || element.name || typeLabels[inputType] || "Campo de texto", {
             inputType, disabled, readOnly: element.readOnly,
-            inlineSearch: role === "searchbox" || (inputType === "textarea" && role === "combobox"),
+            maxLength: element.maxLength >= 0 ? element.maxLength : null,
+            inlineSearch: element.getAttribute("aria-multiline") !== "true" &&
+                (role === "searchbox" || (inputType === "textarea" &&
+                    (role === "combobox" || element.closest('[role="search"]') !== null || element.name === "q" &&
+                        /^(www\.)?google\.com(\.br)?$/u.test(location.hostname)))),
             checked: toggles.includes(inputType) && element.checked,
             value: kind === "edit" && inputType !== "password" && inputType !== "file" ? element.value : "",
         });
@@ -167,8 +194,14 @@ function itemForControl(element, tag, role) {
         return true;
     }
     if (element.isContentEditable && !element.parentElement?.isContentEditable) {
-        push(element, "edit", label || "Campo de edição",
-            {inputType: "contenteditable", value: element.innerText, disabled});
+        // O Quill usa um segundo nó editável só para copiar e colar.
+        if (editorHelper(element)) return true;
+        const title = element.hasAttribute("aria-label") || element.hasAttribute("aria-labelledby") ?
+            label : element.title || element.getAttribute("data-placeholder");
+        push(element, "edit", title || "Campo de edição", {
+            inputType: "contenteditable", multiline: element.getAttribute("aria-multiline") !== "false",
+            value: editorText(element), disabled, readOnly: element.getAttribute("aria-readonly") === "true",
+        });
         return true;
     }
     return false;
@@ -196,13 +229,15 @@ function visit(node) {
         )) return;
     }
     const heading = /^H[1-6]$/u.test(tag) || role === "heading";
+    const paragraph = tag === "P" || role === "paragraph";
     const level = heading ? Number(node.getAttribute("aria-level")) || Number(tag.slice(1)) || 2 : 0;
     const annotation = ["INS", "DEL"].includes(tag) || role === "comment";
     const control = (["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SUMMARY"].includes(tag) ||
         (["A", "AREA"].includes(tag) && node.hasAttribute("href")) ||
         ["link", "button", "checkbox", "radio", "switch"].includes(role) ||
         (node.isContentEditable && !node.parentElement?.isContentEditable));
-    const separates = heading || annotation || control || blocks.has(tag) ||
+    const form = tag === "FORM" || role === "form";
+    const separates = form || heading || paragraph || annotation || control || blocks.has(tag) ||
         ["block", "flex", "grid", "list-item", "table"].includes(style.display) ||
         ["BR", "FORM", "HR", "IFRAME", "FRAME"].includes(tag);
     const visible = style.visibility === "visible";
@@ -211,7 +246,7 @@ function visit(node) {
     const first = items.length;
     if (anchor) anchors.push(anchor);
     if (visible) {
-        if (tag === "P") line += 2;
+        if (paragraph) line += 2;
         if (tag === "BR") line++;
         if (control && itemForControl(node, tag, role)) return;
         if (audibleTags.has(tag)) tags.push(tag);
@@ -227,7 +262,7 @@ function visit(node) {
                 return;
             }
         }
-        if (tag === "FORM") push(node, "form", name(node) || "Formulário");
+        if (form) push(node, "form", compact(name(node)) || "Formulário");
         if (tag === "IMG") {
             const alt = name(node);
             if (alt) {
@@ -252,7 +287,7 @@ function visit(node) {
             return;
         }
     }
-    const detailEnd = visible && ["B", "I", "CENTER", "MARQUEE", "FORM"].includes(tag);
+    const detailEnd = visible && (form || ["B", "I", "CENTER", "MARQUEE"].includes(tag));
     if (node.shadowRoot) watch(node.shadowRoot);
     let children = node.shadowRoot?.childNodes ?? node.childNodes;
     if (tag === "SLOT") children = node.assignedNodes({flatten: true}).length
@@ -267,7 +302,12 @@ function visit(node) {
             markQuick("heading", first);
             markQuick("heading" + level, first);
         }
-        if (tag === "P") markQuick("paragraph", first);
+        if (paragraph) {
+            markQuick("paragraph", first);
+            for (let i = first; i < items.length; i++) {
+                if (items[i].kind === "text") items[i].paragraph = true;
+            }
+        }
         if (annotation) markQuick("annotation", first);
         if (["application", "dialog"].includes(role)) markQuick("embedded", first);
         if (landmarkRoles.has(role) || ["ASIDE", "MAIN", "NAV", "SEARCH"].includes(tag) ||
@@ -275,8 +315,8 @@ function visit(node) {
             (["region", "form"].includes(role) && name(node))) markQuick("landmark", first);
     }
     if (detailEnd) {
-        tags.push("/" + tag);
-        if (tag === "FORM") push(node, "form_end", "Fim do formulário");
+        tags.push(form ? "/FORM" : "/" + tag);
+        if (form) push(node, "form_end", "Fim do formulário");
     }
 }
 

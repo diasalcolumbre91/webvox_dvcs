@@ -1,7 +1,7 @@
 Como pesquisar no Google pelo Webvox
 
-1. Abra Webvox.exe na pasta Webvox e aguarde o anúncio da página do Google.
-2. Pressione Escape para abrir o menu do Webvox.
+1. Abra Webvox.exe na pasta Webvox. O programa começa no menu.
+2. Se você configurou uma página inicial em F4, volte ao menu com Escape.
 3. Pressione T, digite o que deseja pesquisar e pressione Enter.
    Para testar, digite Dosvox UFRJ.
 4. Use Seta para Baixo e Seta para Cima para ouvir os itens dos resultados.
@@ -9,15 +9,20 @@ Como pesquisar no Google pelo Webvox
 
 Como pesquisar pelo formulário do Google
 
-1. Na página inicial do Google do Webvox, pressione Ctrl+Page Up.
+1. No menu, tecle T, digite www.google.com e confirme com Enter.
 2. Use Seta para Direita até ouvir Pesquisar. O editor do campo abre.
-3. Digite a busca e pressione Enter para confirmar o texto.
-4. Use Seta para Direita até ouvir o botão Pesquisa Google. Pressione
+   No perfil Normal, o som de digitação anuncia a busca. Se estiver
+   vazia, você ouvirá dois cliques. Home e End tocam um bipe ao levar
+   o cursor ao início ou ao fim do texto.
+3. Digite diretamente e pressione Enter para gravar e avançar um item.
+   Ctrl+S apaga tudo à esquerda, Ctrl+D apaga do cursor até o fim
+   e Ctrl+Y esvazia a busca. Baixo também grava e sai do campo.
+4. Se preciso, use Direita até ouvir o botão Pesquisa Google. Pressione
    Enter ou S para enviar. F5 também localiza o botão pelo nome.
 
 Para ouvir os sons de elos, início da página e formulários, pressione F4
 e escolha N no campo Perfil. R é o Resumido e lê a página sem esses sons.
-No Normal, F2 liga ou desliga o bipe de localização nos elos e botões comuns.
+No Normal, F2 liga ou desliga o bipe de localização nos elos.
 
 A busca acontece dentro do Webvox. A versão atual usa o WebView2 ao abrir
 Webvox.exe e passou no teste sem login. Se o Google pedir verificação,

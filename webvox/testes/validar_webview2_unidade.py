@@ -93,6 +93,19 @@ class BrowserTests(TestCase):
         self.item = {"node": 8, "document": "documento", "key": "elo", "href": "https://example.test/",
                      "kind": "link"}
 
+    def test_navigation_progress_and_multiline_input(self):
+        from carregamento import PageTransfer
+        transfer = PageTransfer("https://example.test/", True)
+        self.driver.request.side_effect = [
+            {"pending": True, "received": 12, "total": 48}, {"status": 200}, {"value": True}, {"value": False}]
+        self.browser.navigate("https://example.test/", transfer=transfer)
+        self.assertEqual((12, 48), transfer.counts)
+        editor = {**self.item, "inputType": "contenteditable"}
+        self.browser.edit(editor, "a\nb")
+        self.assertIn("insertText", self.driver.request.call_args.kwargs["script"])
+        with self.assertRaises(BrowserError):
+            self.browser.edit(editor, "x")
+
     def test_navigation_commands_and_capabilities(self):
         self.assertEqual("158", self.browser.capabilities["browserVersion"])
         self.assertEqual("webview2", self.browser.handle())
@@ -170,6 +183,17 @@ class BrowserTests(TestCase):
             self.assertTrue(browser.snapshot()["download_started"])
             self.assertIsNone(browser.snapshot(since="página 1"))
             self.assertEqual(inbox.directory / event["id"], inbox.ready.get_nowait().path)
+
+    def test_http_link_progress_and_specific_download_cancel(self):
+        from carregamento import PageTransfer
+        transfer = PageTransfer("https://example.test/link", True)
+        self.driver.request.side_effect = [
+            {"navigationId": "1"}, {"value": None},
+            {"navigationId": "2", "ready": True, "progress": {"received": 80, "total": 160}}, None]
+        self.browser.activate_link(self.item, transfer=transfer)
+        self.assertEqual((80, 160), transfer.counts)
+        self.browser.cancel_download("id")
+        self.driver.request.assert_called_with("cancelDownload", downloadId="id", timeout=2)
 
     def test_download_stops_waiting_for_page_navigation(self):
         initial = {"navigationId": "1", "url": "https://example.test/", "downloadRevision": 4}

@@ -344,6 +344,60 @@ class BrowserIntegration(unittest.TestCase):
         self.browser.edit(date, "2026-12-31")
         self.assertEqual("2026-12-31", self.browser.execute("return document.querySelector('#nome').value"))
 
+    def test_rich_text_and_legitimate_neighbor_are_independent(self):
+        self.browser.navigate(self.origin("editores.html"))
+        def fields():
+            return [e for e in self.browser.snapshot()["items"] if e["kind"] == "edit"]
+        self.assertEqual(["Mensagem", "Notas", "Rascunho"], [e["text"] for e in fields()])
+        for value in ("Primeira\nSegunda\n\nOutra", "Edição 😀\nFim", ""):
+            self.browser.edit(fields()[0], value)
+            self.assertEqual([value, "Uma\n\nOutra", ""], [e["value"] for e in fields()])
+            self.assertEqual([not value, 0], self.browser.execute("return [document.querySelector('#send').disabled, presses]"))
+
+    def test_empty_editable_blocks_retain_blank_lines_without_paragraph_wrappers(self):
+        self.browser.navigate(self.origin("editores.html"))
+        def field():
+            fields = [entry for entry in self.browser.snapshot()["items"] if entry["kind"] == "edit"]
+            self.assertEqual(len(fields), 1)
+            return fields[0]
+
+        for mode in ("true", "plaintext-only"):
+            for value in ("Um\nDois\n\nFim", "Linha\n", "\nInicio", "Fim\n\n\n", "\n"):
+                with self.subTest(mode=mode, value=value):
+                    self.browser.execute(
+                        "document.body.innerHTML='<div contenteditable=' + arguments[0] + '></div>'", mode)
+                    self.browser.edit(field(), value)
+                    self.assertEqual(value, field()["value"])
+
+    def test_editor_limits_and_form_shortcuts(self):
+        session = ReadingSession(self.browser, lambda *_args, **_kwargs: None)
+        session.open(self.origin("inicio.html"))
+        self.browser.execute("""
+          document.body.innerHTML = '<form><textarea name=q role=combobox maxlength=2048></textarea>'
+              + '<input maxlength=0><button>Salvar</button></form><div role=form aria-label=Outro>'
+              + '<textarea aria-multiline=true role=combobox></textarea><input></div>';
+        """)
+        session.refresh()
+        cursor = session.cursor
+        first = cursor.move(1, {"form"})
+        search = cursor.move(1, {"edit"})
+        self.assertTrue(search["inlineSearch"])
+        self.assertEqual(2048, search["maxLength"])
+        self.assertEqual(0, cursor.move(1, {"edit"})["maxLength"])
+        self.assertEqual("Outro", cursor.move(1, {"form"})["text"])
+        area = cursor.move(1, {"edit"})
+        self.assertFalse(area["inlineSearch"])
+        value = ("longa " * 1000) + "😀"
+        self.browser.edit(area, value + "\nlinha")
+        field = cursor.move(1, {"edit"})
+        self.assertIsNone(field["maxLength"])
+        self.browser.edit(field, value)
+        session.refresh()
+        self.assertEqual(value, cursor.current["value"])
+        self.assertEqual(value + "\nlinha", cursor.move(-1, {"edit"})["value"])
+        cursor.move(-1, {"form"})
+        self.assertEqual(first["id"], cursor.move(-1, {"form"})["id"])
+
     def test_form_and_dynamic_cursor(self):
         session = ReadingSession(self.browser, lambda *_args, **_kwargs: None)
         session.open(self.origin("dinamica.html"))

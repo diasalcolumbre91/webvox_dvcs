@@ -1,26 +1,23 @@
 """Operações de teclado, texto e síntese disponibilizadas pelo DVCS."""
 
-from bisect import bisect_left
 from contextlib import contextmanager
 from ctypes import wintypes
 from dataclasses import replace
 from itertools import islice
 from pathlib import Path
 import ctypes
-import re
+import os
 import sys
 import time
 from textwrap import TextWrapper
 
-from exportacao import copy_to_clipboard
-from preferencias import FILE_FIELDS, normalize_http_language, proxy_endpoint
+from edicao import FieldEditor, ReviewLine, REVIEW_WORD_DIRECTIONS
+from exportacao import clipboard_text, copy_to_clipboard
+from preferencias import FILE_FIELDS, READING_FIELDS, normalize_http_language, proxy_endpoint
 from voz import AUDIO_FIELDS, CONFIG_RECORDINGS, SOUND_MODES, AudioSettings, LIANE_API, SpeechSettings, ini_enabled, initialize_speech
 
 
 PAGE_DISPLAY_LIMIT = 240
-REVIEW_WORD = re.compile(r"[^\W\d_]+|-?\d+|[^\s]")
-REVIEW_CONSONANTS = frozenset("BCDFGHJKLMNPQRSTVXZ")
-REVIEW_WORD_DIRECTIONS = {b"\x00s": -1, b"\x00t": 1}
 REVIEW_VERTICAL_KEYS = {b"\x00q": b"\x00H", b"\x00r": b"\x00P"}
 SHIFTED_HEADING_CHARS = b"!@#$%^"
 
@@ -59,38 +56,6 @@ def navigation_keyboard(enabled):
             user.UnhookWindowsHookEx(hook)
 
 
-class ReviewLine:
-    """Posição para leitura de uma linha, seguindo falaPalavra e os saltos do DVTradutor."""
-
-    def __init__(self, text):
-        self.text = " ".join(text.replace("\x00", "").splitlines()).expandtabs(1).rstrip()
-        self.position = 0
-        self.word_starts = [word.start() for word in REVIEW_WORD.finditer(self.text)]
-
-    def character(self, direction):
-        index = self.position + min(0, direction)
-        if 0 <= index < len(self.text):
-            self.position += direction
-            return self.text[index]
-        return None
-
-    def word(self):
-        word = REVIEW_WORD.search(self.text, self.position)
-        if word is not None:
-            self.position = word.end()
-            return word.group()
-        return None
-
-    def skip_word(self, direction):
-        if direction < 0:
-            index = bisect_left(self.word_starts, self.position) - 1
-            self.position = self.word_starts[index] if index >= 0 else 0
-        else:
-            word = REVIEW_WORD.match(self.text, self.position)
-            following = REVIEW_WORD.search(self.text, word.end() if word else self.position)
-            self.position = following.start() if following else len(self.text)
-
-
 class DvcsUI:
     def __init__(self, root, trace, *, sound_profile=None):
         module_dir = Path(root) / "vendor" / "dvcs"
@@ -105,6 +70,9 @@ class DvcsUI:
         self.navigation_text = None
         self.page_voice = None
         self.play_review_beep = self.dvcs.sintBip
+        self.play_field_beep = self.dvcs.sintBip
+        self.play_notice = None
+        self.open_external = None
         self.navigation_keys = False
 
     def __enter__(self):
@@ -120,7 +88,7 @@ class DvcsUI:
         self.dvcs.setWindowTitle("Webvox")
         self.report_speech(self.speech, active)
         self.trace("audio_profile", level=self.speech.speed, mode=self.audio.mode,
-                   compact=self.audio.compact, fast=self.audio.fast)
+                   compact=self.audio.compact, fast=self.audio.fast, echo_option=self.audio.echo_option)
         return self
 
     def report_speech(self, settings, active):
@@ -160,7 +128,7 @@ class DvcsUI:
         audio_fields = [(*field, default) for field, default in zip(AUDIO_FIELDS, defaults)]
         audio_keys = {key for key, _, _, _ in audio_fields}
         uppercase = audio_keys | {"COMPROXY"}
-        fields = [*audio_fields, *FILE_FIELDS]
+        fields = [*audio_fields, *READING_FIELDS, *FILE_FIELDS]
         original = {}
         profile_key = next((key for key, mode in SOUND_MODES.items() if mode == current_profile), None)
         for key, label, size, default in fields:
@@ -182,6 +150,9 @@ class DvcsUI:
             return None
         if changed.get("VELOCIDADE", "0") not in set("012345") or changed.get("MODOFALA", "N") not in set("NDRT"):
             self.write("Confira a velocidade de 0 a 5 e a letra do perfil sonoro.")
+            return None
+        if changed.get("MARGEADOR") and not changed["MARGEADOR"].isdecimal():
+            self.write("Informe a margem em caracteres ou zero para desativar.")
             return None
         if changed.get("COMPROXY", "N") not in {"S", "N"}:
             self.write("Use S ou N no campo de proxy HTTP.")
@@ -207,7 +178,7 @@ class DvcsUI:
             return None
         for key, value in changed.items():
             self.dvcs.sintGravaAmbiente("WEBVOX", key, value)
-        if set(changed) - audio_keys - {"EDITOR"}:
+        if set(changed) - audio_keys - {"EDITOR", "PAGINAINICIAL", "MARGEADOR"}:
             self.write("As mudanças de rede e diretórios entram em vigor ao reabrir o Webvox.")
         if not audio_keys.intersection(changed):
             return None
@@ -324,67 +295,143 @@ class DvcsUI:
     def shift_pressed(self):
         return bool(ctypes.windll.user32.GetKeyState(0x10) & 0x8000)
 
+    def alt_pressed(self):
+        return bool(ctypes.windll.user32.GetKeyState(0x12) & 0x8000)
+
     def caps_lock(self):
         return bool(ctypes.windll.user32.GetKeyState(0x14) & 1)
 
-    def edit(self, prompt, initial="", down=None, navigate=False):
+    def edit(self, prompt, initial="", down=None, *, announcement=None):
         self.dvcs.clrScr()
-        self.write(prompt)
+        self.write(prompt, speak=announcement is None)
+        if announcement:
+            self.dvcs.goToXY(1, 5)
+            self.dvcs.write(initial[:max(1, self.dvcs.screenSize()[0] - 2)])
+            self.dvcs.goToXY(1, 5)
+            self.trace("address_ready")
+            # O aviso consulta o teclado. A primeira tecla continua disponível para sintEdita.
+            if not announcement() and not self.waiting():
+                self.speak_native(prompt)
+            self.trace("address_edit", pending=self.waiting())
         value, exit_key = self.dvcs.sintEdita(initial.replace("\x00", ""), 1, 5, 255, True)
         self.trace("edit_end", key=exit_key.hex())
         self.dvcs.writeln("")
         if down and exit_key in (self.dvcs.BAIXO, self.dvcs.BAIXO[-1:]):
             return down()
-        if navigate and exit_key in (b"H", b"P", b"I", b"Q"):
-            self.pending_key = b"\0" + exit_key
         return None if exit_key == self.dvcs.ESC else value
 
-    def edit_textarea(self, initial, line_removed):
-        lines = initial.split("\n")
-        index = 0
-        self.write("Cima e Baixo percorrem as linhas. Enter avança ou acrescenta uma linha. F7 remove a linha. Escape conclui.")
-        while True:
-            self.dvcs.clrScr()
-            current = lines[index]
-            label = f"Linha {index + 1}."
-            try:
-                encoded = current.encode("mbcs")
-                fits = "\x00" not in current and len(encoded) <= 255 and encoded.decode("mbcs") == current
-            except UnicodeEncodeError:
-                fits = False
-            if fits:
-                self.write(f"{label} {current}" if current else label)
-                edited, key = self.dvcs.sintEdita(current, 1, 5, 255, True)
-                self.trace("edit_end", key=key.hex())
-                if edited != current.rstrip(" "):
-                    lines[index] = edited
-                if len(key) == 1 and key not in (self.dvcs.ESC, self.dvcs.TAB, self.dvcs.ENTER):
-                    key = b"\0" + key
-            else:
-                self.write(f"{label} Fora do limite do editor DVCS. Use a janela do navegador para editar esta linha.")
-                key = self.key()
+    def announce_field_line(self, line):
+        if line.strip():
+            self.write_page(line)
+            return
+        # Mesmo par de cliques do campo vazio no Webvox. A digitação tem prioridade.
+        for _ in range(2):
+            if self.waiting():
+                break
+            self.trace("audio_started", event="empty_line", backend="DVCS")
+            self.dvcs.sintClek()
+            self.trace("audio", event="empty_line", backend="DVCS")
 
-            if key in (self.dvcs.ESC, self.dvcs.TAB):
-                return "\n".join(lines)
-            if key == self.dvcs.CIMA:
-                index = max(0, index - 1)
-            elif key == self.dvcs.F7:
-                lines.pop(index)
-                if not lines:
-                    lines.append("")
-                index = min(index, len(lines) - 1)
-                line_removed()
-            elif key in (self.dvcs.ENTER, self.dvcs.BAIXO):
-                if key == self.dvcs.ENTER and index == len(lines) - 1:
-                    lines.append("")
-                index = min(index + 1, len(lines) - 1)
+    def field_speed(self):
+        self.write("Velocidade de 1 a 5. Escape mantém a atual.")
+        key = self.field_key()
+        if key not in (b"1", b"2", b"3", b"4", b"5"):
+            return
+        active = "alternative" if self.alternate_active else "speech"
+        settings = replace(getattr(self, active), speed=int(key))
+        self.report_speech(settings, settings.restart(self.dvcs))
+        setattr(self, active, settings)
+        self.write(f"Velocidade {settings.speed}.")
+
+    def battery_status(self):
+        # SYSTEM_POWER_STATUS começa com fonte de energia, sinalizadores e carga.
+        status = (ctypes.c_ubyte * 12)()
+        if not ctypes.windll.kernel32.GetSystemPowerStatus(status) or status[1] == 255:
+            self.write("Estado da bateria indisponível.")
+        elif status[1] & 128:
+            self.write("Sem bateria.")
+        elif status[2] <= 100:
+            self.write(f"Bateria em {status[2]} por cento." + (" Fora da tomada." if not status[0] else ""))
+        else:
+            self.write("Carga desconhecida.")
+
+    def open_field_target(self, line, position):
+        start = line.rfind(" ", 0, position) + 1
+        end = line.find(" ", position)
+        target = line[start:end if end >= 0 else None].strip('<"({[=._>*]})')
+        if not target or not self.open_external:
+            self.play_field_beep()
+            return
+        if target.lower().startswith("www."):
+            target = "https://" + target
+        self.open_external(target)
+
+    def letter_sound(self, stem):
+        if self.audio.letters:
+            path = Path(os.path.expandvars(self.audio.letters)).expanduser() / (stem + ".wav")
+            if path.is_file():
+                self.play_recording(str(path.resolve().with_suffix("")))
+                return True
+        return False
+
+    def phonetic(self, char):
+        return char.isascii() and char.isalpha() and self.letter_sound("_FON" + str(ord(char)))
+
+    def play_digits(self, text):
+        for char in text:
+            if self.waiting():
+                break
+            if char == ",":
+                self.wait_input(1000)
+            elif char in "0123456789*#":
+                if not self.letter_sound("dtmf_" + ("X" if char == "*" else char)):
+                    self.play_field_beep()
+                    break
+                self.wait_input(100)
+
+    def field_notice(self, event, message):
+        if self.waiting():
+            return
+        if not self.play_notice or not self.play_notice(event, interruptible=True):
+            self.write_page(message)
+
+    def field_key(self):
+        # Durante a edição a janela não passa pelo laço principal de leitura.
+        if self.page_voice is not None:
+            while self.page_voice.speaking() and not self.waiting():
+                self.page_voice.poll(self.speak_native, self.waiting)
+                self.wait_input(3)
+            self.page_voice.cancel()
+        key = self.dvcs.dvcsLeTecla(False)
+        if self.voice_requested:
+            self.stop_speech()
+        return key
+
+    def edit_field(self, initial, limit, *, secret=False, line_removed=None, insert_lines=False):
+        self.dvcs.clrScr()
+        return FieldEditor(self, clipboard_text, copy_to_clipboard).run(initial, limit, secret=secret, line_removed=line_removed,
+                                                     insert_lines=insert_lines)
 
     def password(self):
         self.write("Digite a senha. A digitação fica oculta. Enter conclui.")
         return self.dvcs.sintSenha()
 
+    def echo_option(self, key):
+        # sintLeTecla do Pascal ecoa a opção antes de executar o comando.
+        char = key.decode("mbcs", "replace")
+        self.dvcs.write(char)
+        if self.audio.echo_option and not self.waiting():
+            self.trace("option_echo", key=key.hex(), backend="DVCS")
+            self.spell(char)
+
     def spell(self, text):
         self.dvcs.sintSoletra(text)
+
+    def read_word(self, word):
+        if ReviewLine.spell_word(word):
+            self.spell(word)
+        else:
+            self.speak_native(word)
 
     def inspect_text(self, text):
         line = ReviewLine(text)
@@ -427,10 +474,7 @@ class DvcsUI:
             if word is None:
                 self.review_boundary(line)
             else:
-                if (len(word) == 1 and not word.isdecimal()) or set(word.upper()) <= REVIEW_CONSONANTS:
-                    self.spell(word)
-                else:
-                    self.speak_native(word)
+                self.read_word(word)
                 self.trace("inspect_feedback", action="word", position=line.position)
         elif key in REVIEW_WORD_DIRECTIONS:
             line.skip_word(REVIEW_WORD_DIRECTIONS[key])
@@ -479,8 +523,8 @@ class DvcsUI:
         self.trace("menu_close", label=label, index=selected)
         return selected if selected >= 0 else None
 
-    def confirm(self, prompt):
-        self.write(prompt)
+    def confirm(self, prompt, *, speak=True):
+        self.write(prompt, speak=speak)
         while True:
             key = self.key()
             if key in (self.dvcs.CIMA, self.dvcs.BAIXO):

@@ -21,6 +21,45 @@ internal sealed class WebViewFrameProtocol
     private readonly Dictionary<string, Response> responses = new Dictionary<string, Response>();
     private readonly Queue<string> responseOrder = new Queue<string>();
 
+    private string rootFrame;
+    private string documentRequest;
+    private long received;
+    private long? expected;
+    private bool compressed;
+
+    public void StartTransfer()
+    {
+        documentRequest = null;
+        received = 0;
+        expected = null;
+    }
+
+    public object Progress()
+    {
+        return new { pending = true, received, total = expected };
+    }
+
+    private void DataReceived(object sender, CoreWebView2DevToolsProtocolEventReceivedEventArgs args)
+    {
+        if (documentRequest == null)
+            return;
+        var data = Parse(args.ParameterObjectAsJson);
+        if (Field(data, "requestId") != documentRequest)
+            return;
+        object count;
+        if (data.TryGetValue(compressed ? "encodedDataLength" : "dataLength", out count))
+            received += Convert.ToInt64(count, CultureInfo.InvariantCulture);
+    }
+
+    private void Finished(object sender, CoreWebView2DevToolsProtocolEventReceivedEventArgs args)
+    {
+        if (documentRequest != null && Field(Parse(args.ParameterObjectAsJson), "requestId") == documentRequest)
+        {
+            received = expected ?? received;
+            documentRequest = null;
+        }
+    }
+
     private sealed class Response
     {
         public string Frame;
@@ -47,6 +86,14 @@ internal sealed class WebViewFrameProtocol
         browser.GetDevToolsProtocolEventReceiver("Target.attachedToTarget").DevToolsProtocolEventReceived += Attached;
         browser.GetDevToolsProtocolEventReceiver("Target.detachedFromTarget").DevToolsProtocolEventReceived += Detached;
         await EnableSession("");
+        browser.GetDevToolsProtocolEventReceiver("Network.dataReceived").DevToolsProtocolEventReceived += DataReceived;
+        browser.GetDevToolsProtocolEventReceiver("Network.loadingFinished").DevToolsProtocolEventReceived += Finished;
+        try
+        {
+            var tree = Child(await Call("", "Page.getFrameTree", new { }), "frameTree");
+            rootFrame = Field(Child(tree, "frame"), "id");
+        }
+        catch (COMException) { /* O motor pode não oferecer contagem de bytes. */ }
     }
 
     private async Task EnableSession(string session)
@@ -101,6 +148,23 @@ internal sealed class WebViewFrameProtocol
         string request = Field(data, "requestId");
         if (String.IsNullOrEmpty(loader) || frame == null || request == null)
             return;
+        if (frame == rootFrame)
+        {
+            StartTransfer();
+            documentRequest = request;
+            var headers = Child(Child(data, "response"), "headers");
+            compressed = false;
+            if (headers != null)
+                foreach (var header in headers)
+                {
+                    long length;
+                    if (String.Equals(header.Key, "Content-Length", StringComparison.OrdinalIgnoreCase) &&
+                        Int64.TryParse(header.Value as string, NumberStyles.None, CultureInfo.InvariantCulture, out length))
+                        expected = length;
+                    if (String.Equals(header.Key, "Content-Encoding", StringComparison.OrdinalIgnoreCase))
+                        compressed = true;
+                }
+        }
         if (!responses.ContainsKey(loader))
         {
             if (responseOrder.Count == ResponseLimit)

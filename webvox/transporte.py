@@ -52,6 +52,9 @@ def decode_download_log(payload):
             events.append((method, response["url"], mime))
         elif method == "Page.downloadWillBegin":
             events.append((method, data["url"], data["guid"], data["suggestedFilename"]))
+        elif method == "Page.downloadProgress" and data["state"] == "inProgress":
+            events.append((method, data["guid"], "inProgress", int(data.get("receivedBytes", 0)),
+                           int(data.get("totalBytes", 0))))
         elif method == "Page.downloadProgress" and data["state"] in {"completed", "canceled"}:
             events.append((method, data["guid"], data["state"]))
     return tuple(events)

@@ -141,6 +141,8 @@ def main():
         player = SoundPlayer(library, trace, key_waiting=ui.waiting, native=ui.play_recording,
                              settings=ui.audio, cache_dir=cache, queue=waves, wait_input=ui.wait_input)
         ui.play_review_beep = player.review_beep
+        ui.play_field_beep = player.field_beep
+        ui.play_notice = player.notice
         presentation = Presentation(ui, player, trace, ui.audio)
         catalog = SoundCatalog(ui, player)
         if args.ouvir_sons:
@@ -199,6 +201,7 @@ def main():
         mail = MailActions(browser, ui, presentation, SmtpTransport(), args.dados / "edicoes", exclusions=exclusions)
         resources = ResourceActions(ui, presentation, FtpDownloads(ui, presentation, FtpClient(), downloads),
                                     mail=mail)
+        ui.open_external = resources.open_field_target
         list_name = expand_path(read_ini("WEBVOX", "ARQBUSCADOR")) or expand_path(read_ini("WINVOX", "ARQBUSCADOR"))
         destination = expand_path(read_ini("WEBVOX", "DIRBUSCADOR"))
         bookmark_menu = BookmarkMenu(bookmarks, ui, presentation, external=resources.open_external)
@@ -210,7 +213,7 @@ def main():
         batch = BatchPages(ui, presentation, batch_worker, make_batch_browser, source, output)
         search_url = "https://www.google.com/search" if google_mode else DEFAULT_SEARCH
         provider = args.buscador if args.buscador is not None else search_url
-        home = "https://www.google.com/" if google_mode else bookmark_menu.preferred()
+        home = read_ini("WEBVOX", "PAGINAINICIAL").strip()
         commands = NavigationCommands(ui, session, ControlActions(browser, ui, presentation, resources), presentation,
                                       catalog, bookmark_menu,
                                       PageExports(browser, ui, presentation, drafts=args.dados / "edicoes"), resources,

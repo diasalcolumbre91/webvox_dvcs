@@ -49,13 +49,19 @@ def main():
     if not ffmpeg:
         parser.error("FFmpeg ausente. Instale com scoop install ffmpeg.")
     originals = original_files(args.origem)
+    for name, digest in {
+        "button": "8cfda6400ea10e086d3c9e2220175fe9b8ccecd651c598a289e5fb96de8afbce",
+        "boxchecked": "9da1896c47ad2075da39782516be919f3eea05629fd91a7af2dbb8ea149ada5f",
+        "boxunchecked": "d88b572b3e2d745bdc645133cc00265b49dd1895ba9909e25ab60606f5f8856d",
+    }.items():
+        originals[f"som/somtags/controles/{name}.wav"] = digest
     library = SoundLibrary(ROOT)
     received = {library.relative(path).casefold() for path in library.files}
     if received != originals.keys():
-        parser.error("O conjunto de WAV distribuídos diverge do ZIP fornecido.")
+        parser.error("O conjunto de WAV distribuídos diverge dos arquivos fornecidos.")
     player = SoundPlayer(library, lambda *_args, **_kwargs: None)
     workers = min(24, os.cpu_count() or 1)
-    header = ("arquivo", "sha256", "igual_ao_zip", "decodificado_ffmpeg", "erro_ffmpeg",
+    header = ("arquivo", "sha256", "igual_a_origem", "decodificado_ffmpeg", "erro_ffmpeg",
               "reproduzido_winmm", "segundos")
     with ThreadPoolExecutor(max_workers=workers) as pool:
         results = [pool.submit(verify, path, library, originals, ffmpeg) for path in library.files]
@@ -74,7 +80,7 @@ def main():
                     totals[position] += int(result)
                 if index % 25 == 0 or index == len(results):
                     print(f"{index}/{len(results)} WAV testados.", flush=True)
-    print(f"Idênticos ao ZIP: {totals[0]}. Decodificados: {totals[1]}. Reproduzidos: {totals[2]}.")
+    print(f"Idênticos à origem: {totals[0]}. Decodificados: {totals[1]}. Reproduzidos: {totals[2]}.")
     return 0 if all(total == len(library.files) for total in totals) else 1
 
 

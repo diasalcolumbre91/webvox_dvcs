@@ -30,6 +30,7 @@ internal sealed class WebViewCommand
     public uint? frameId { get; set; }
     public int? index { get; set; }
     public string downloadDirectory { get; set; }
+    public string downloadId { get; set; }
     public int node { get; set; }
     public string documentId { get; set; }
     public string filePath { get; set; }
@@ -75,6 +76,8 @@ internal sealed class GoogleWebView : Form
     private readonly Stopwatch lifetime = Stopwatch.StartNew();
     private readonly Dictionary<uint, WebViewFrame> frames = new Dictionary<uint, WebViewFrame>();
     private readonly List<object> downloadEvents = new List<object>();
+    private readonly Dictionary<string, CoreWebView2DownloadOperation> downloads =
+        new Dictionary<string, CoreWebView2DownloadOperation>();
     private TaskCompletionSource<bool> change = NewChangeSignal();
     private ulong navigationId;
     private ulong? domVerifiedNavigationId;
@@ -87,6 +90,7 @@ internal sealed class GoogleWebView : Form
     private ulong committedSourceNavigationId;
     private ulong sourceNavigationId;
     private Task<string> sourceResponse;
+    private Task<object> pageTransfer;
     private long? sourceLength;
     private WebViewFrameProtocol frameProtocol;
     private string browserFailure;
@@ -208,9 +212,22 @@ internal sealed class GoogleWebView : Form
             throw new WebViewProtocolException("not initialized", "O WebView2 ainda não foi inicializado.");
         if (command.method == "downloads")
         {
+            foreach (var entry in downloads)
+            {
+                var operation = entry.Value;
+                downloadEvents.Add(new { id = entry.Key, state = "progress",
+                    received = operation.BytesReceived, total = operation.TotalBytesToReceive });
+            }
             var events = downloadEvents.ToArray();
             downloadEvents.Clear();
             return events;
+        }
+        if (command.method == "cancelDownload")
+        {
+            CoreWebView2DownloadOperation operation;
+            if (downloads.TryGetValue(command.downloadId, out operation))
+                operation.Cancel();
+            return null;
         }
         if (command.method != "state" && browserFailure != null)
             throw new WebViewProtocolException("browser process failed", browserFailure);
@@ -235,6 +252,8 @@ internal sealed class GoogleWebView : Form
             authentication.CancelPending();
             return null;
         }
+        if (command.method == "progress")
+            return await PollTransfer();
         CheckDialog();
         switch (command.method)
         {
@@ -244,13 +263,23 @@ internal sealed class GoogleWebView : Form
                 return State();
             case "frame":
                 return await FindFrame(command.frameId, command.index);
+            case "transfer":
             case "navigate":
                 Uri address;
                 if (!NavigationAddress(command.url, out address))
                     throw new WebViewProtocolException("invalid argument", "Informe um endereço HTTP, HTTPS ou de arquivo.");
-                if (ready && address.AbsoluteUri == Browser.Source)
-                    return await Navigate(Browser.Reload);
-                return await Navigate(() => Browser.Navigate(address.AbsoluteUri));
+                // O System.Uri do .NET Framework transforma ? em %3F em endereços file:.
+                // Preserve a consulta do endereço validado para o Chromium.
+                string target = address.IsFile && command.url.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+                    ? command.url : address.AbsoluteUri;
+                Action open = () => Browser.Navigate(target);
+                if (ready && target == Browser.Source)
+                    open = Browser.Reload;
+                if (command.method == "navigate")
+                    return await Navigate(open);
+                frameProtocol.StartTransfer();
+                pageTransfer = Navigate(open);
+                return await PollTransfer();
             case "back":
                 if (command.frameId.HasValue)
                     return await BackFrame(RequireFrame(command.frameId.Value));
@@ -437,6 +466,7 @@ internal sealed class GoogleWebView : Form
             if (navigationId != args.NavigationId)
             {
                 navigationId = args.NavigationId;
+                frameProtocol.StartTransfer();
                 domVerifiedNavigationId = null;
                 ready = false;
                 completed = false;
@@ -676,6 +706,7 @@ internal sealed class GoogleWebView : Form
         downloadRevision++;
         if (!ready && (!completed || NavigationCanceled(navigationError)))
             downloadNavigationId = navigationId;
+        downloads[id] = operation;
         downloadEvents.Add(new { id, name, mime, state = "started" });
 
         EventHandler<object> changed = null;
@@ -685,6 +716,7 @@ internal sealed class GoogleWebView : Form
             if (state == CoreWebView2DownloadState.InProgress)
                 return;
             operation.StateChanged -= changed;
+            downloads.Remove(id);
             downloadEvents.Add(new { id, name, mime, state = state == CoreWebView2DownloadState.Completed
                 ? "completed" : "interrupted" });
         };
@@ -963,6 +995,7 @@ internal sealed class GoogleWebView : Form
         return new
         {
             url = Browser.Source,
+            progress = frameProtocol.Progress(),
             navigationId = navigationId.ToString(CultureInfo.InvariantCulture),
             ready,
             completed,
@@ -973,6 +1006,18 @@ internal sealed class GoogleWebView : Form
             downloadRevision,
             download = download || (downloadNavigationId == navigationId && NavigationCanceled(navigationError)),
         };
+    }
+
+    private async Task<object> PollTransfer()
+    {
+        // Devolva o canal ao teclado entre consultas para permitir Stop durante a transferência.
+        if (pageTransfer == null)
+            throw new WebViewProtocolException("invalid request", "Nenhuma página em transferência.");
+        if (await Task.WhenAny(pageTransfer, Task.Delay(25)) != pageTransfer)
+            return frameProtocol.Progress();
+        var result = pageTransfer;
+        pageTransfer = null;
+        return await result;
     }
 
     private async Task<object> Navigate(Action action)

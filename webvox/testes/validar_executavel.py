@@ -26,7 +26,7 @@ import winreg
 
 from desktop_gui import DesktopProcess, direct_children, isolated_desktop
 from empacotar import pe_i386
-from validar_teclado import Trace, check_spoken_repetition, exercise_field_navigation, exercise_repeat
+from validar_teclado import Trace, check_spoken_repetition, exercise_field_navigation, exercise_repeat, expect_field_line
 from windows_gui import USER, go_to_page_start, press, type_text, wait_for, windows
 
 
@@ -449,7 +449,7 @@ Remover linha
 
 def launch_address(hwnd, trace, address):
     type_text(hwnd, "\x1b")
-    trace.expect(type="message", text="Menu do Webvox. T abre página, L retoma leitura, F1 ajuda, Q sai.")
+    trace.expect(type="message", text="Menu do Webvox.", speak=False)
     type_text(hwnd, "t")
     trace.expect(type="message", text="Endereço HTTP ou HTTPS, ou caminho absoluto de um arquivo HTML.")
     time.sleep(0.2)
@@ -504,9 +504,9 @@ def exercise_slow_link(hwnd, trace, server, origin=None):
             cue = trace.expect(type="audio_started", event="loading_click")
             trace.expect(type="audio_device", sequence=cue["sequence"], accepted=True)
         sent = press(hwnd, 0x28)
-        trace.expect(type="message", text="0", speak=True)
+        trace.expect(type="message", text="0 por cento.", speak=True)
         type_text(hwnd, "s")
-        trace.expect(type="message", text="0", speak=True)
+        trace.expect(type="message", text="0 por cento.", speak=True)
         assert not any(event["type"] == "reading" and event["time"] >= sent for event in trace.events())
     finally:
         server.link_release.set()
@@ -673,7 +673,7 @@ def test_launch(folder, data, trace_file, batches):
         assert driver, "Instale o ChromeDriver para testar o modo Chrome do pacote leve."
         chrome_options = ["--driver", driver]
     assert all(pe_i386(path) for path in files)
-    assert len(list((folder / "som").rglob("*.wav"))) == 243
+    assert len(list((folder / "som").rglob("*.wav"))) == 246
     assert not list(folder.rglob("*.py"))
     trace_file.unlink(missing_ok=True)
     env = {**os.environ, "PATH": str(Path(os.environ["SystemRoot"]) / "System32")}
@@ -715,16 +715,16 @@ def test_launch(folder, data, trace_file, batches):
             launch_address(hwnd, trace, origin + "/lenta")
             assert search.loading.wait(6)
             try:
-                type_text(hwnd, "l")
-                trace.expect(type="reading", text="Página estática de teste")
-                pressed = time.monotonic()
-                press(hwnd, 0x28)
+                for key in ("l", "\b"):
+                    type_text(hwnd, key)
+                    trace.expect(type="message", text="0 por cento.", speak=True)
+                pressed = press(hwnd, 0x28)
                 arrow = trace.expect(type="key", key=("0050", "0072"))
-                line = trace.expect(type="reading", text="Primeiro cabeçalho")
-                delay = line["time"] - pressed
+                progress = trace.expect(type="message", text="0 por cento.", speak=True)
+                delay = progress["time"] - pressed
                 assert delay <= .020, f"Seta com resposta HTTP retida demorou {delay * 1000:.1f} ms."
-                print(f"Seta respondeu em {delay * 1000:.1f} ms com resposta HTTP retida "
-                      f"({(line['time']-arrow['time'])*1000:.1f} ms após ler a tecla).", flush=True)
+                print(f"Consulta de progresso em {delay * 1000:.1f} ms com resposta HTTP retida "
+                      f"({(progress['time']-arrow['time'])*1000:.1f} ms após ler a tecla).", flush=True)
             finally:
                 search.release.set()
             trace.expect(type="reading", text="Página lenta recebida")
@@ -745,7 +745,7 @@ def test_launch(folder, data, trace_file, batches):
             trace.expect(type="reading", text="Resultado de busca do ensaio")
             exercise_links(hwnd, trace, origin)
             type_text(hwnd, "\x1b")
-            trace.expect(type="message", text="Menu do Webvox. T abre página, L retoma leitura, F1 ajuda, Q sai.")
+            trace.expect(type="message", text="Menu do Webvox.", speak=False)
             type_text(hwnd, "b")
             trace.expect(type="message", text="1 de 2. Original")
             press(hwnd, 0x28)
@@ -867,7 +867,7 @@ def test_webview_batch(folder, data, trace_file):
         assert trace.expect(type="browser")["driver"] is None
         trace.expect(type="reading", text="Resultado de busca do ensaio")
         type_text(hwnd, "\x1b")
-        trace.expect(type="message", text="Menu do Webvox. T abre página, L retoma leitura, F1 ajuda, Q sai.")
+        trace.expect(type="message", text="Menu do Webvox.", speak=False)
         for key, filename in (("o", "Resultado local.htm"), ("t", "Resultado local.txt")):
             type_text(hwnd, "b")
             trace.expect(type="message", text="1 de 2. Original")
@@ -960,17 +960,18 @@ def test_link_beep(folder, data, trace_file, webview2):
             trace.expect(type="reading", text=text, kind="link")
             cue = trace.expect(type="audio_started", link_beep=True)
             trace.expect(type="audio_device", sequence=cue["sequence"], accepted=True)
+            finish = trace.expect(type="cue_finished", sequence=cue["sequence"])
             spoken = trace.expect(type="message", text=text, speak=True)
-            assert 0.046 <= spoken["time"] - cue["time"] < 0.18
+            assert cue["time"] < finish["time"] <= spoken["time"]
             assert cue["time"] - sent < 0.020
         press(hwnd, 0x71)
-        trace.expect(type="message", text="Sinal de elos e botões desativado.")
+        trace.expect(type="message", text="Sinal de elos desativado.")
         press(hwnd, 0x25)
         trace.expect(type="reading", text="Área do mapa")
         trace.expect(type="message", text="Área do mapa", speak=True)
         press(hwnd, 0x71)
-        trace.expect(type="message", text="Sinal de elos e botões ativado.")
-        press(hwnd, 0x25)
+        trace.expect(type="message", text="Sinal de elos ativado.")
+        type_text(hwnd, "s")
         trace.expect(type="reading", text="Área do mapa")
         cue = trace.expect(type="audio_started", event="link_beep", link_beep=True)
         trace.expect(type="audio_device", sequence=cue["sequence"], accepted=True)
@@ -1069,13 +1070,12 @@ def test_reading_profiles(folder, data, trace_file):
         press(hwnd, 0x27)
         trace.expect(type="message", text="Elo de ensaio", speak=True)
         press(hwnd, 0x27)
-        trace.expect(type="message", text="Nome. Enter confirma e Escape cancela.", speak=True)
+        trace.expect(type="edit_start", multiline=False)
         type_text(hwnd, "\x1b")
         trace.expect(type="edit_end", key="1b")
         press(hwnd, 0x27)
         checkbox = trace.expect(type="reading", text="Receber notícias")
-        trace.expect(type="message", text="Receber notícias", speak=True)
-        trace.expect(type="message", text="Marcado.", speak=True)
+        trace.expect(type="message", text="Receber notícias. Marcado.", speak=True)
         check_spoken_repetition(hwnd, trace, checkbox)
         press(hwnd, 0x27)
         trace.expect(type="message", text="Botão Enviar cadastro.", speak=True)
@@ -1085,7 +1085,7 @@ def test_reading_profiles(folder, data, trace_file):
                        and event.get("event") != "liane"
                        for event in trace.events())
     print("Home e F3 soletraram no portátil. F9 revisou o bloco e retomou a leitura. "
-          "Esquerda repetiu a linha sem avisos sonoros. O aviso de formulário tocou no envio.")
+          "Esquerda repetiu a linha sem avisos sonoros. O aviso de formulário tocou no início.")
 
 
 def check_spelling(hwnd, trace):
@@ -1101,12 +1101,13 @@ def check_spelling(hwnd, trace):
 def check_form_profile(hwnd, trace, mode):
     type_text(hwnd, "f")
     trace.expect(type="reading", text="Cadastro de ensaio", kind="form")
+    marker = "Blimblom.wav" if mode == "normal" else "Detalhe/Form.wav"
+    trace.expect(type="audio", event=f"tag:{mode}:FORM", file=f"som/Somtags/{marker}")
     trace.expect(type="message", text="Cadastro de ensaio", speak=True)
     type_text(hwnd, "b")
     trace.expect(type="reading", text="Enviar cadastro", kind="button")
-    marker = "Blimblom.wav" if mode == "normal" else "Detalhe/Form.wav"
-    trace.expect(type="audio", event=f"tag:{mode}:FORM", file=f"som/Somtags/{marker}")
-    trace.expect(type="message", text="Botão Enviar cadastro.", speak=True)
+    trace.expect(type="audio", event="button")
+    trace.expect(type="message", text="Enviar cadastro" if mode == "normal" else "Botão Enviar cadastro.", speak=True)
     press(hwnd, 0x74)
     trace.expect(type="message", text="Procurar texto na representação da página.")
     type_text(hwnd, "Fim do formulário\r")
@@ -1119,34 +1120,28 @@ def test_form_toggles(folder, data, trace_file, webview2):
                          profile="normal") as (hwnd, trace, server):
         trace.expect(type="reading", text="Marcas de ensaio")
         checkbox = trace.expect(type="reading", text="Receber avisos", kind="toggle")
-        trace.expect(type="audio", event="checkbox", file="som/Webvox/Wbchkbox.wav")
-        trace.expect(type="audio", event="off", file="som/Webvox/Wbdeslig.wav")
-        trace.expect(type="audio", event="keep_checkmark", file="som/Webvox/Wbpmarca.wav")
-        trace.expect(type="message", text="Enter alterna. S marca e N desmarca.")
-        for key, event in (("s", "on"), ("s", "on"), ("n", "off"), ("\r", "on")):
+        trace.expect(type="audio", event="boxunchecked")
+        trace.expect(type="message", text="Receber avisos", speak=True)
+        for key, event in (("s", "boxchecked"), ("s", "boxchecked"), ("n", "boxunchecked"), ("\r", "boxchecked")):
             type_text(hwnd, key)
             trace.expect(type="reading", item=checkbox["item"])
-            recording = "Wbligado.wav" if event == "on" else "Wbdeslig.wav"
-            trace.expect(type="audio", event=event, file=f"som/Webvox/{recording}")
-            trace.expect(type="audio", event="keep_checkmark")
+            trace.expect(type="audio", event=event, file=f"som/Somtags/controles/{event}.wav")
         press(hwnd, 0x27)
         trace.expect(type="reading", text="Manhã", kind="toggle")
-        trace.expect(type="audio", event="on")
+        trace.expect(type="message", text="Manhã. Marcado.")
         press(hwnd, 0x27)
         radio = trace.expect(type="reading", text="Tarde", kind="toggle")
-        trace.expect(type="audio", event="off")
-        trace.expect(type="audio", event="select_radio", file="som/Webvox/Wbliga.wav")
-        trace.expect(type="message", text="Enter ou S seleciona.")
+        trace.expect(type="message", text="Tarde. Desmarcado.")
         type_text(hwnd, "s")
         trace.expect(type="reading", item=radio["item"])
-        trace.expect(type="audio", event="on")
+        trace.expect(type="message", text="Tarde. Marcado.")
         type_text(hwnd, "n")
         press(hwnd, 0x25)
         trace.expect(type="reading", item=radio["item"])
-        trace.expect(type="audio", event="on")
+        trace.expect(type="message", text="Tarde", speak=True)
         press(hwnd, 0x27)
         trace.expect(type="reading", text="Enviar marcas", kind="button")
-        trace.expect(type="message", text="Botão Enviar marcas.")
+        trace.expect(type="message", text="Enviar marcas")
         assert getattr(server, "marks_received", None) is None
         press(hwnd, 0x0D)
         trace.expect(type="reading", text="Marcas recebidas")
@@ -1164,19 +1159,34 @@ def test_textarea(folder, data, trace_file, webview2):
         trace.expect(type="reading", text="Editor de área de texto")
         press(hwnd, 0x27)
         trace.expect(type="reading", text="Texto do pedido", kind="edit")
-        trace.expect(type="audio", event="textarea", file="som/Webvox/Wbcampod.wav")
+        for _ in range(2):
+            trace.expect(type="cue_finished", event="tag:normal:INPUT")
+        message = trace.expect(type="message", text=lambda text: text.startswith("Texto do pedido"), speak=True)
+        assert "Enter para editar" not in message["text"]
         press(hwnd, 0x0D)
-        trace.expect(type="audio", event="textarea_edit", file="som/Webvox/Wbpodedi.wav")
-        trace.expect(type="message", text="Linha 1. Primeira linha", speak=True)
+        trace.expect(type="edit_start", multiline=True)
+        expect_field_line(trace, "Primeira linha")
+        press(hwnd, 0x0D)
+        expect_field_line(trace, "Remover linha")
+        type_text(hwnd, "\x19")
+        press(hwnd, 0x26)
+        expect_field_line(trace, "Primeira linha")
+        press(hwnd, 0x26)
+        trace.expect(type="cue_finished", event="edit_boundary")
         press(hwnd, 0x28)
-        trace.expect(type="message", text="Linha 2. Remover linha", speak=True)
+        expect_field_line(trace)
         press(hwnd, 0x76)
         trace.expect(type="audio", event="line_removed", file="som/Webvox/Wblinrem.wav")
-        trace.expect(type="message", text="Linha 2. Última linha  ", speak=True)
+        expect_field_line(trace, "Última linha  ")
+        press(hwnd, 0x27)
+        trace.expect(type="edit_boundary", position=14, length=14)
+        trace.expect(type="cue_finished", event="edit_boundary")
+        press(hwnd, 0x28)
+        trace.expect(type="cue_finished", event="edit_boundary")
         press(hwnd, 0x0D)
-        trace.expect(type="message", text="Linha 3.")
+        expect_field_line(trace)
         type_text(hwnd, "Acrescentada\x1b")
-        trace.expect(type="message", text="Campo atualizado.")
+        trace.expect(type="field_updated")
         press(hwnd, 0x27)
         trace.expect(type="reading", text="Enviar texto", kind="button")
         type_text(hwnd, "s")
@@ -1232,8 +1242,9 @@ def test_webview_downloads(folder, data, trace_file):
         try:
             assert server.attachment_loading.wait(5)
             trace.expect(type="download_started")
+            time.sleep(.8)
             press(hwnd, 0x27)
-            trace.expect(type="reading", text="Próximo elo do índice", kind="link")
+            trace.expect(type="message", text=f"50 por cento de {len(WEBVIEW_ATTACHMENT)} bytes. arquivo-webview2.bin")
         finally:
             server.attachment_release.set()
         trace.expect(type="message", text="1 de 1. Salvar arquivo")
@@ -1243,6 +1254,8 @@ def test_webview_downloads(folder, data, trace_file):
         saved = data / "recebidos/arquivo-webview2.bin"
         trace.expect(type="message", text=f"Arquivo gravado em {saved}.")
         assert saved.read_bytes() == WEBVIEW_ATTACHMENT
+        press(hwnd, 0x27)
+        trace.expect(type="reading", text="Próximo elo do índice", kind="link")
 
         launch_address(hwnd, trace, f"http://127.0.0.1:{server.server_port}/anexo-descartar")
         trace.expect(type="download_started")
@@ -1252,14 +1265,14 @@ def test_webview_downloads(folder, data, trace_file):
         type_text(hwnd, "l")
         trace.expect(type="reading", text="Próximo elo do índice", kind="link")
         assert sorted(path.name for path in saved.parent.iterdir()) == [saved.name]
-    print("WebView2 manteve a leitura durante a transferência, salvou os bytes originais e descartou o segundo arquivo.")
+    print("WebView2 anunciou o progresso durante a transferência, salvou os bytes originais e descartou o segundo arquivo.")
 
 
 def test_webview_source(folder, data, trace_file):
     with browser_fixture(folder, data, trace_file, "origem-fonte-webview2") as (hwnd, trace, _):
         trace.expect(type="reading", text="Texto alterado pelo JavaScript.")
         type_text(hwnd, "\x1b")
-        trace.expect(type="message", text="Menu do Webvox. T abre página, L retoma leitura, F1 ajuda, Q sai.")
+        trace.expect(type="message", text="Menu do Webvox.", speak=False)
         type_text(hwnd, "o")
         trace.expect(type="message", text="Informe o nome do arquivo a gravar.")
         press(hwnd, 0x0D)
@@ -1270,7 +1283,7 @@ def test_webview_source(folder, data, trace_file):
 
 def save_source_with_keyboard(hwnd, trace, filename):
     type_text(hwnd, "\x1b")
-    trace.expect(type="message", text="Menu do Webvox. T abre página, L retoma leitura, F1 ajuda, Q sai.")
+    trace.expect(type="message", text="Menu do Webvox.", speak=False)
     type_text(hwnd, "o")
     trace.expect(type="message", text="Informe o nome do arquivo a gravar.")
     press(hwnd, 0x0D)
@@ -1400,15 +1413,13 @@ def test_webview_upload(folder, data, trace_file):
 
 
 def enter_upload_path(hwnd, trace, document):
-    prompt = "Arquivo do ensaio. Enter confirma e Escape cancela."
-    trace.expect(type="message", text=prompt)
+    trace.expect(type="edit_start")
     press(hwnd, 0x1B)
     trace.expect(type="edit_end", key="1b")
     press(hwnd, 0x0D)
-    trace.expect(type="message", text=prompt)
+    trace.expect(type="edit_start")
     type_text(hwnd, str(document) + "\r")
-    trace.expect(type="message", text="Campo atualizado.")
-    press(hwnd, 0x27)
+    trace.expect(type="field_updated")
     trace.expect(type="reading", text="Enviar documento", kind="button")
     type_text(hwnd, "s")
     trace.expect(type="reading", text="Recebimento confirmado")

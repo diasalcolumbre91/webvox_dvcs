@@ -14,6 +14,7 @@ import queue
 import sqlite3
 import smtplib
 import struct
+import subprocess
 import sys
 import tempfile
 from threading import Event, get_ident
@@ -31,8 +32,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import app
 from apresentacao import Presentation
+from carregamento import ChromeTransfer, PageTransfer, size_text
+from edicao import FieldBuffer
+from testar_catalogo_grande import LargeCatalogTests
+from testar_margem import MarginTests
 from arquivos_web import ChromeDownloads, WebFile, WebFileActions, WebViewDownloads, file_name, media_type
-from audio_windows import WaveQueue, compact_pcm, pcm_wave, play_commands, put_latest, run_wave_device
+from audio_windows import NavigationWave, WaveQueue, compact_pcm, pcm_wave, play_commands, put_latest, run_wave_device
 from autenticacao_chrome import ChromeAuthentication
 from buscador import BatchPages, scheduled_pages
 from comandos import NavigationCommands
@@ -71,8 +76,8 @@ KEYS = SimpleNamespace(
     CIMA=b"\x00H", BAIXO=b"\x00P", ESQUERDA=b"\x00K", DIREITA=b"\x00M", TAB=b"\t", BACKSPACE=b"\x08",
     HOME=b"\x00G", END=b"\x00O", PAGEUP=b"\x00I", PAGEDOWN=b"\x00Q", ENTER=b"\r", ESC=b"\x1b",
     F1=b"\x00;", F2=b"\x00<", F3=b"\x00=", F4=b"\x00>", F5=b"\x00?", F6=b"\x00@", F12=b"\x00F",
-    F7=b"\x00A", F8=b"\x00B", F9=b"\x00C", F11=b"\x00E", CONTROL_F1=b"\x00^", CONTROL_F4=b"\x00a", CONTROL_F5=b"\x00b",
-    CONTROL_F8=b"\x00e", CONTROL_F9=b"\x00f",
+    INSERT=b"\x00R", F7=b"\x00A", F8=b"\x00B", F9=b"\x00C", F11=b"\x00E", CONTROL_F1=b"\x00^", CONTROL_F4=b"\x00a", CONTROL_F5=b"\x00b",
+    CONTROL_F8=b"\x00e", CONTROL_F9=b"\x00f", CONTROL_F11=b"\x00h",
     sintBip=Mock(), falaHora=Mock(), falaDia=Mock(), sintAmbiente=Mock(return_value=""),
 )
 
@@ -130,7 +135,7 @@ class NavigationTests(unittest.TestCase):
         self.mail.share.assert_called_once_with(self.session.cursor.page)
         self.assertIsNone(self.commands.open())
         self.assertEqual("ação & música", self.ui.edit.call_args.args[1])
-        self.presentation.notice.assert_called_with("cancel", "Abertura cancelada.")
+        self.presentation.notice.assert_called_with("cancel", "Abertura cancelada.", interruptible=True)
 
     def test_alt_letters_select_legacy_link_without_activating_it(self):
         self.session.apply({**page(*self.items), "accessKeys": {"f": 6}})
@@ -213,11 +218,35 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(0, self.session.cursor.index)
         self.browser.navigate.assert_not_called()
 
+    def test_main_menu_echoes_t_once_before_the_prompt_only_for_direct_input(self):
+        self.ui.edit.return_value = None
+        self.commands.dispatch(b"T")
+        self.ui.echo_option.assert_called_once_with(b"T")
+        calls = [c[0] for c in self.ui.method_calls if c[0] in ("echo_option", "edit")]
+        self.assertEqual(["echo_option", "edit"], calls)
+        self.commands.dispatch(b"t", from_popup=True)
+        self.commands.dispatch(KEYS.F1)
+        self.commands.open("https://example.test/")
+        self.commands.dispatch(b"t")
+        self.ui.echo_option.assert_called_once_with(b"T")
+
+    def test_original_menu_and_exit_prompts_are_not_spoken_twice(self):
+        for played in (True, False):
+            self.presentation.player.notice.return_value = played
+            self.ui.confirm.return_value = False
+            self.commands.dispatch(KEYS.ESC)
+            self.presentation.player.notice.assert_called_with("confirm_exit", interruptible=True)
+            self.ui.confirm.assert_called_with("Sair do Webvox? S ou Enter confirma. N ou Escape cancela.",
+                                               speak=not played)
+            self.commands.menu()
+            self.ui.write.assert_called_with("Menu do Webvox." if played else "Qual a sua opção?", speak=not played)
+            self.ui.write_page.assert_not_called()
+
     def test_keyboard_navigation_and_menus(self):
         send = self.commands.dispatch
         self.commands.menu()
         self.presentation.player.notice.assert_called_once_with("menu_choice", interruptible=True)
-        self.ui.write.assert_called_once_with("Menu do Webvox. T abre página, L retoma leitura, F1 ajuda, Q sai.")
+        self.ui.write.assert_called_once_with("Menu do Webvox.", speak=False)
         self.ui.write.reset_mock()
         self.ui.waiting.return_value = True
         self.commands.menu()
@@ -349,18 +378,21 @@ class NavigationTests(unittest.TestCase):
         search = item("edit", "Pesquisar", inputType="textarea", inlineSearch=True)
         send = item("button", "Enviar", inputType="submit")
         reset = item("button", "Limpar", inputType="reset")
-        self.browser.snapshot.return_value = page(item("title", "Começo"), field, note, search, send, reset)
+        single = item("edit", "Assunto", inputType="contenteditable", multiline=False)
+        self.browser.snapshot.return_value = page(item("title", "Começo"), field, note, search, single, send, reset)
         self.controls.activate.return_value = False
         self.commands.open("https://example.test/")
         self.assertFalse(self.commands.move(1, continuous=True))
         self.controls.activate.assert_called_once_with(field)
         self.controls.activate.reset_mock()
-        self.assertTrue(self.commands.move(1, continuous=True))
+        self.assertFalse(self.commands.move(1, continuous=True))
         self.controls.activate.assert_not_called()
         self.commands.dispatch(KEYS.ENTER)
         self.controls.activate.assert_called_once_with(note)
         self.assertFalse(self.commands.move(1, continuous=True))
         self.controls.activate.assert_called_with(search)
+        self.assertFalse(self.commands.move(1, continuous=True))
+        self.controls.activate.assert_called_with(single)
         self.assertFalse(self.commands.move(1, continuous=True))
         self.presentation.announce.assert_called_with(send, rapid=False)
         self.controls.activate.return_value = True
@@ -425,7 +457,7 @@ class NavigationTests(unittest.TestCase):
         self.presentation.notice.assert_called_with("invalid", "Comando inválido. F1 abre a ajuda.", interruptible=True)
         self.assertEqual(3, self.browser.set_toggle.call_count)
         self.session.cursor.index = 1
-        self.session.navigation = SimpleNamespace(mode="activate")
+        self.session.navigation = SimpleNamespace(mode="activate", transfer=None)
         self.commands.dispatch(b"s")
         self.ui.write.assert_called_with("A página ainda está carregando.")
         self.assertEqual(3, self.browser.set_toggle.call_count)
@@ -459,6 +491,105 @@ class NavigationTests(unittest.TestCase):
             call("voice_original", "Lendo com a síntese original.", interruptible=True),
         ], self.presentation.notice.call_args_list)
 
+    def test_t_receives_all_keys_during_transfer_and_resets_clicks_on_next_load(self):
+        self.ui.edit.return_value = "https://example.test/teste%20de%20carga?x=1"
+        self.presentation.player.settings.loading_click = False
+        self.session.worker = Mock()
+        self.session.worker.submit.side_effect = [Future(), Future(), Future()]
+        self.assertEqual("loading", self.commands.dispatch(b"t"))
+        pending = self.session.navigation
+        self.commands.dispatch(KEYS.BACKSPACE)
+        self.ui.write_page.assert_called_with("0 por cento.")
+        pending.transfer.counts = (512, 2048)
+        for key in (KEYS.BACKSPACE, KEYS.ENTER, KEYS.F1, b"t", b"l", b"q", KEYS.DIREITA):
+            self.commands.dispatch(key)
+            self.ui.write_page.assert_called_with("25 por cento de 2048 bytes. teste de carga")
+        self.commands.dispatch(b" ")
+        self.assertTrue(pending.transfer.clicks)
+        self.presentation.player.loading_beep.assert_called_once()
+        self.ui.confirm.return_value = True
+        self.assertEqual("loading", self.commands.dispatch(KEYS.ESC))
+        pending.future.set_result(self.session.restore_interrupted_link(None))
+        self.commands.finish_navigation()
+        self.assertIsNone(self.session.cursor.current)
+        self.assertEqual("loading", self.commands.dispatch(b"t"))
+        self.assertFalse(self.session.navigation.transfer.clicks)
+
+    def test_download_keeps_silence_and_consumes_keys_until_the_browser_finishes(self):
+        self.commands.files = Mock()
+        inbox = self.commands.files.inbox = ChromeDownloads(ROOT)
+        url = self.ui.edit.return_value = "https://example.test/anexo"
+        self.presentation.player.settings.loading_click = True
+        self.session.worker = Mock()
+        future = self.session.worker.submit.return_value = Future()
+        self.commands.dispatch(b"t")
+        self.commands.dispatch(b" ")
+        guid = str(uuid4())
+        inbox.collect([("Page.downloadWillBegin", url, guid, "gravacao.wav"),
+                       ("Page.downloadProgress", guid, "inProgress", 256, 1024)])
+        future.set_result(({**page(item("title", "Origem")), "download_started": True}, None))
+        self.commands.finish_navigation()
+        self.assertTrue(self.session.loading_page())
+        self.assertFalse(self.session.transfer().clicks)
+        self.commands.dispatch(KEYS.BACKSPACE)
+        self.ui.write_page.assert_called_with("25 por cento de 1024 bytes. gravacao.wav")
+        self.commands.dispatch(b" ")
+        self.assertTrue(self.session.transfer().clicks)
+        self.ui.confirm.return_value = True
+        self.commands.dispatch(KEYS.ESC)
+        self.browser.cancel_download.assert_called_once_with(guid)
+        inbox.collect([("Page.downloadProgress", guid, "canceled")])
+        self.assertFalse(self.session.loading_input())
+        self.assertFalse(self.session.loading_page())
+
+    def test_http_link_accepts_space_and_reports_received_bytes(self):
+        self.session.apply(page(item("link", "Elo", href="https://example.test/pagina")))
+        self.commands.reading = True
+        self.session.worker = Mock()
+        self.controls.activate.side_effect = lambda item, submit: submit(self.browser.activate_link) or "loading"
+        self.commands.dispatch(KEYS.ENTER)
+        transfer = self.session.transfer()
+        self.session.worker.submit.call_args.args[1]()
+        self.browser.activate_link.assert_called_once_with(transfer=transfer)
+        transfer.counts = (50, 100)
+        self.commands.dispatch(b" ")
+        self.assertFalse(transfer.clicks)
+        self.commands.dispatch(KEYS.DIREITA)
+        self.ui.write_page.assert_called_with("50 por cento de 100 bytes. pagina")
+
+    def test_clicks_follow_received_blocks_and_pause_during_silence(self):
+        transfer = PageTransfer("https://example.test/", True)
+        self.assertTrue(transfer.click_due(0))
+        self.assertFalse(transfer.click_due(.1))
+        transfer.counts = (1024, None)
+        self.assertTrue(transfer.click_due(.12))
+        transfer.counts = (2048, None)
+        self.assertFalse(transfer.click_due(.13))
+        self.assertTrue(transfer.click_due(.18))
+        self.assertTrue(transfer.click_due(.54))
+        transfer.clicks = False
+        transfer.counts = (3072, None)
+        self.assertFalse(transfer.click_due(1))
+
+    def test_chromium_transfer_ignores_subframes_and_counts_encoded_bytes(self):
+        transfer = PageTransfer("https://example.test/", True)
+        monitor = ChromeTransfer("tab", transfer)
+        receive = monitor.receive
+        params = dict(type="Document", frameId="tab", requestId="main",
+                      response={"headers": {"Content-Length": "131072", "Content-Encoding": "gzip"}})
+        receive("Network.responseReceived", params)
+        receive("Network.responseReceived", dict(params, frameId="other", requestId="child"))
+        receive("Network.dataReceived", {"requestId": "child", "dataLength": 500})
+        receive("Network.dataReceived", {"requestId": "main", "dataLength": 60000, "encodedDataLength": 32768})
+        self.assertEqual("25 por cento de 128 K. example.test", transfer.report())
+        receive("Network.loadingFinished", {"requestId": "main"})
+        self.assertEqual((131072, 131072), transfer.counts)
+        receive("Network.responseReceived", dict(params, response={"headers": {}}))
+        receive("Network.dataReceived", {"requestId": "main", "dataLength": 357})
+        self.assertEqual("357 bytes", transfer.report())
+        self.assertEqual("64 K", size_text(65536 + 512))
+        self.assertEqual("65 K", size_text(65536 + 513))
+
     def test_enter_link_locks_navigation_until_result_and_announces_back(self):
         source = page(item("title", "Começo"), item("link", "Elo"), item("text", "Linha antiga"))
         self.browser.snapshot.return_value = source
@@ -482,7 +613,7 @@ class NavigationTests(unittest.TestCase):
             self.ui.write.assert_called_with("0")
         self.ui.confirm.return_value = False
         self.commands.dispatch(KEYS.ESC)
-        self.ui.confirm.assert_called_with("Cancelar o carregamento? S confirma e N continua.")
+        self.ui.confirm.assert_called_with("Cancelar o carregamento? S confirma e N continua.", speak=False)
         self.browser.stop_loading.assert_not_called()
         self.controls.activate.assert_called_once()
         self.assertEqual(selected, self.session.cursor.current)
@@ -800,16 +931,22 @@ class NavigationTests(unittest.TestCase):
         self.assertFalse(self.session.history)
 
     def test_address_history_can_supply_a_url(self):
-        self.bookmarks.open.side_effect = lambda _, consume: consume("https://example.test/salva")
-        self.assertEqual("https://example.test/salva", self.commands.bookmark_address())
-        self.bookmarks.open.side_effect = None
-        self.assertIsNone(self.commands.bookmark_address())
+        self.ui.edit.side_effect = lambda *args, **options: options["down"]()
+        self.bookmarks.browse.side_effect = ["https://example.test/salva", None]
+        self.assertEqual("continuous", self.commands.open(read=False))
+        self.browser.navigate.assert_called_with("https://example.test/salva")
+        self.assertIsNone(self.commands.open())
+        self.bookmarks.open.assert_not_called()
+        self.assertFalse(
+            any(c.args[0] == "cancel" for c in self.presentation.notice.call_args_list))
+        self.bookmarks.resume_pending = True
+        self.assertTrue(self.commands.returning_to_catalog())
 
     def test_global_commands_and_failed_open(self):
         send = self.commands.dispatch
         self.ui.edit.return_value = None
         send(b"t")
-        self.presentation.notice.assert_called_with("cancel", "Abertura cancelada.")
+        self.presentation.notice.assert_called_with("cancel", "Abertura cancelada.", interruptible=True)
         self.browser.navigate.side_effect = BrowserError("URL inválida")
         with self.assertRaisesRegex(BrowserError, "URL inválida"):
             self.commands.open("http://localhost")
@@ -896,7 +1033,9 @@ class NavigationTests(unittest.TestCase):
         send(b"p")
         self.bookmarks.set_preferred.assert_called_with(self.session.cursor.page)
         send(b"s")
-        self.bookmarks.open.assert_called_with(self.session.cursor.page, self.commands.open)
+        self.bookmarks.open.assert_called_with(self.session.cursor.page, self.commands.open, manage=False)
+        send(b"\x13")
+        self.bookmarks.open.assert_called_with(self.session.cursor.page, self.commands.open, manage=True)
         send(b"g")
         send(b"o")
         self.exports.save.assert_has_calls([call(self.session.cursor.page), call(self.session.cursor.page, original=True)])
@@ -934,6 +1073,66 @@ class ControlAndAudioTests(unittest.TestCase):
         self.presentation = Mock()
         self.actions = ControlActions(self.browser, self.ui, self.presentation)
 
+    def test_edit_sound_and_double_click_follow_field_and_profile(self):
+        player = SoundPlayer(SoundLibrary(ROOT), Mock(), self.ui.waiting, queue=Mock())
+        view = Presentation(self.ui, player, Mock())
+        typing = "tag:normal:INPUT"
+        empty = "empty_field"
+        for mode, control, expected in (
+            ("normal", item("edit", "Nome", tags=["INPUT"], inputType="text"), [typing, empty]),
+            ("normal", item("edit", "Busca", inputType="textarea", inlineSearch=True), [typing, empty]),
+            ("normal", item("edit", "Nome", inputType="text", value=" "), [typing]),
+            ("normal", item("edit", "Senha", inputType="password"), [typing]),
+            ("normal", item("edit", "Notas", inputType="textarea"), [typing, typing]),
+            ("normal", item("edit", "ID", inputType="text", readOnly=True, tags=["INPUT"]), []),
+            ("normal", item("toggle", "A", inputType="radio", checked=True, tags=["INPUT"]), ["radio"]),
+            ("detalhado", item("edit", "Nome", inputType="text"), [empty]),
+            ("resumido", item("edit", "Nome", inputType="text"), []),
+            ("texto", item("edit", "Nome", inputType="text"), []),
+        ):
+            with self.subTest(mode=mode, control=control):
+                player.mode = mode
+                player.queue.reset_mock()
+                view.announce(control)
+                self.assertEqual(expected, [c.kwargs["event"] for c in player.queue.submit.call_args_list])
+                if empty in expected:
+                    self.assertIs(player.queue.submit.call_args.args[0], player.copy_samples)
+
+    def test_field_cues_and_enter_instruction_are_specific_to_each_profile(self):
+        player = SoundPlayer(SoundLibrary(ROOT), Mock(), self.ui.waiting, queue=Mock())
+        view = Presentation(self.ui, player, Mock())
+        typing = "tag:normal:INPUT"
+        for mode, kind, flags, count, text in (
+            ("normal", "text", {}, 1, "Nome. Ana."),
+            ("normal", "contenteditable", {}, 2, "Nome. Ana."),
+            ("normal", "contenteditable", {"multiline": False}, 1, "Nome. Ana."),
+            ("normal", "textarea", {"inlineSearch": True}, 1, "Nome. Ana."),
+            ("normal", "textarea", {"disabled": True}, 0, "Nome. Ana. Indisponível."),
+            ("normal", "textarea", {"readOnly": True}, 0, "Nome. Ana. Somente leitura."),
+            ("detalhado", "text", {}, 0, "Nome. Campo de edição. Ana."),
+            ("detalhado", "textarea", {}, 0, "Nome. Campo de edição. Tecle Enter para editar. Ana."),
+            ("detalhado", "contenteditable", {}, 0, "Nome. Campo de edição. Tecle Enter para editar. Ana."),
+        ):
+            with self.subTest(mode=mode, kind=kind, flags=flags):
+                player.mode = mode
+                player.queue.reset_mock()
+                self.ui.write_page.reset_mock()
+                view.announce(item("edit", "Nome", tags=["INPUT"], value="Ana", inputType=kind, **flags))
+                self.assertEqual([typing] * count, [c.kwargs["event"] for c in player.queue.submit.call_args_list])
+                self.ui.write_page.assert_called_once_with(text)
+        player.mode = "normal"
+        self.ui.write_page.reset_mock()
+        view.announce(item("edit", "Campo de edição", inputType="contenteditable"))
+        self.ui.write_page.assert_not_called()
+        player.mode = "detalhado"
+        view.announce(item("edit", "Campo de edição", inputType="contenteditable"))
+        self.ui.write_page.assert_called_once_with("Campo de edição. Tecle Enter para editar.")
+        for mode in ("texto", "resumido"):
+            player.mode = mode
+            self.ui.write_page.reset_mock()
+            view.announce(item("edit", "Campo de edição", inputType="contenteditable"))
+            self.ui.write_page.assert_called_once_with("Campo de edição")
+
     def test_disabled_selection_and_confirmation(self):
         self.assertFalse(self.actions.activate(item("button", "Salvar", disabled=True)))
         self.assertFalse(self.actions.activate(item("text", "Frase")))
@@ -959,29 +1158,51 @@ class ControlAndAudioTests(unittest.TestCase):
 
     def test_editor_cancellation_and_redaction(self):
         field = item("edit", "Nome", inputType="text")
-        self.ui.edit.return_value = None
+        self.ui.edit_field.return_value = None
         self.assertFalse(self.actions.activate(field))
         password = item("edit", "Senha", inputType="password")
-        self.ui.password.return_value = ""
+        self.ui.edit_field.return_value = None
         self.assertFalse(self.actions.activate(password))
-        self.ui.password.return_value = "segredo"
+        self.ui.edit_field.return_value = ""
         self.assertTrue(self.actions.activate(password))
+        self.browser.edit.assert_called_once_with(password, "")
+        self.browser.reset_mock()
+        self.ui.edit_field.return_value = "segredo"
+        self.assertTrue(self.actions.activate(password))
+        self.ui.edit_field.assert_called_with("", None, secret=True, line_removed=None)
         self.browser.edit.assert_called_once_with(password, "segredo")
-        self.ui.write.assert_called_once_with("Senha preenchida.")
+        self.ui.write.assert_not_called()
 
-    def test_textarea_commits_lines_and_leaves_the_google_search_editor_unchanged(self):
-        field = item("edit", "Mensagem", inputType="textarea", value="Primeira\nSegunda")
-        self.ui.edit_textarea.side_effect = ["Primeira\nSegunda", "Primeira\nTerceira"]
+    def test_recreated_multiline_editor_must_match_document_label_and_value(self):
+        original = item("edit", "Texto", inputType="contenteditable", value="um", document="doc")
+        replacement = {**original, "node": 10}
+        self.ui.edit_field.return_value = "um\ndois"
+        stale = BrowserError("mudou", "stale element reference")
+        self.browser.edit.side_effect = [stale, None]
+        self.browser.snapshot.return_value = page(replacement)
+        self.assertTrue(self.actions.activate(original))
+        self.browser.edit.assert_called_with(replacement, "um\ndois")
+        self.assertTrue(self.ui.edit_field.call_args.kwargs["insert_lines"])
+        self.browser.edit.side_effect = stale
+        for changed in (page(replacement, document="novo"), page(replacement, original),
+                        page({**replacement, "inputType": "text"}), page({**replacement, "multiline": False}),
+                        page({**replacement, "value": "três"}), page({**replacement, "readOnly": True})):
+            self.browser.snapshot.return_value = changed
+            with self.assertRaises(BrowserError):
+                self.actions.activate(original)
+
+    def test_textarea_and_google_inline_search(self):
+        field = item("edit", "Mensagem", inputType="textarea", value="Primeira")
+        self.ui.edit_field.side_effect = ["Primeira", "Outra", "Dosvox UFRJ"]
         self.assertFalse(self.actions.activate(field))
         self.browser.edit.assert_not_called()
         self.assertTrue(self.actions.activate(field))
-        self.browser.edit.assert_called_once_with(field, "Primeira\nTerceira")
-        self.ui.edit_textarea.call_args.args[1]()
+        self.browser.edit.assert_called_once_with(field, "Outra")
+        self.ui.edit_field.call_args.kwargs["line_removed"]()
         self.presentation.notice.assert_called_with("line_removed", "Linha removida.")
-        search = item("edit", "Pesquisar", inputType="textarea", inlineSearch=True, value="")
-        self.ui.edit.return_value = "Dosvox UFRJ"
+        search = item("edit", "Pesquisar", inputType="textarea", inlineSearch=True, maxLength=2048)
         self.assertTrue(self.actions.activate(search))
-        self.ui.edit.assert_called_once_with("Pesquisar. Enter confirma e Escape cancela.", "", navigate=True)
+        self.ui.edit_field.assert_called_with("", 2048, secret=False, line_removed=None)
 
     def test_sound_failures_and_visual_announcements(self):
         library = SoundLibrary(ROOT)
@@ -1002,19 +1223,13 @@ class ControlAndAudioTests(unittest.TestCase):
         view.announce(item("image", "Foto"))
         self.ui.write_page.assert_called_with("Imagem. Foto")
         view.announce(item("toggle", "Aviso", inputType="radio", checked=True))
-        view.player.notice.assert_has_calls([call("radio", interruptible=True), call("on", interruptible=True)])
+        self.ui.write_page.assert_called_with("Aviso. Marcado.")
         view.announce(item("toggle", "Aviso", inputType="checkbox", checked=False))
-        view.player.notice.assert_has_calls([call("checkbox", interruptible=True), call("off", interruptible=True)])
-        view.announce(item("toggle", "Aviso nativo", htmlTag="INPUT", inputType="checkbox", checked=True))
-        view.player.notice.assert_called_with("keep_checkmark", interruptible=True)
-        view.announce(item("toggle", "Opção nativa", htmlTag="INPUT", inputType="radio", checked=False))
-        view.player.notice.assert_called_with("select_radio", interruptible=True)
-        view.announce(item("toggle", "Opção ativa", htmlTag="INPUT", inputType="radio", checked=True))
-        view.player.notice.assert_called_with("on", interruptible=True)
+        self.ui.write_page.assert_called_with("Aviso. Desmarcado.")
         view.announce(item("end", "Final"))
         view.announce(item("form_end", "Fim do formulário"))
         view.announce(item("edit", "Nome", inputType="text", value="Ana", readOnly=True))
-        self.ui.write.assert_called_with("Nome. Campo de edição. Valor atual: Ana. Somente leitura.")
+        self.ui.write_page.assert_called_with("Nome. Ana. Somente leitura.")
         view.announce(item("select", "Categorias", choices=[{"text": "A", "selected": True}], disabled=True))
         self.ui.write_page.assert_called_with("Categorias. Lista de seleção. Seleção: A Indisponível.")
         view.help()
@@ -1059,7 +1274,7 @@ class ControlAndAudioTests(unittest.TestCase):
         link["tags"] = ["A HREF"]
         self.ui.dvcs.sintBip.reset_mock()
         view.announce(link)
-        self.ui.defer_navigation_text.assert_called_once_with("Acesso à notícia", delay=0.065)
+        self.ui.write_page.assert_called_once_with("Acesso à notícia")
         self.ui.dvcs.sintBip.assert_not_called()
         output.submit.assert_called_once()
         samples = output.submit.call_args.args[0]
@@ -1070,21 +1285,16 @@ class ControlAndAudioTests(unittest.TestCase):
             heard.setpos(2048)
             self.assertEqual(source.readframes(source.getnframes()), heard.readframes(heard.getnframes()))
         view.announce(link, rapid=True)
-        request = call(samples, event="tag:normal:A HREF", file="som/Somtags/Tchi.wav", link_beep=True)
-        self.assertEqual([request, request], output.submit.call_args_list)
-        view.announce(item("text", "Trecho sem aviso"), rapid=True)
-        output.submit.assert_called_with(None)
-        view.announce(link, rapid=True)
-        view.interrupt_audio()
-        output.submit.assert_called_with(None)
+        self.assertEqual(2, output.submit.call_count)
+        self.assertAlmostEqual(512 / 11025 + 0.25, output.submit.call_args.kwargs["duration_cue"])
+        self.ui.write_page.assert_called_with("Acesso à notícia")
         area = {**link, "tags": ["AREA HREF"], "text": "Elo do mapa"}
         view.announce(area)
-        output.submit.assert_called_with(player.beep_samples, event="link_beep", link_beep=True)
-        self.ui.defer_navigation_text.assert_called_with("Elo do mapa", delay=0.065)
+        self.assertEqual("link_beep", output.submit.call_args.kwargs["event"])
+        self.ui.write_page.assert_called_with("Elo do mapa")
         view.bell_links = False
         view.announce(link)
-        output.submit.assert_called_with(player.samples[library.lookup["somtags/tchi.wav"]][0],
-                                         event="tag:normal:A HREF", file="som/Somtags/Tchi.wav")
+        self.assertEqual(player.samples[library.lookup["somtags/tchi.wav"]][0], output.submit.call_args.args[0])
         self.ui.write_page.assert_called_with("Acesso à notícia")
         view.bell_links = True
         with patch.object(player, "play", return_value=True) as play:
@@ -1163,10 +1373,10 @@ class ControlAndAudioTests(unittest.TestCase):
         view.announce(item("button", "botão"))
         view.notice("first", "Início da leitura.", interruptible=True)
         player.notice.assert_not_called()
-        self.ui.write.assert_has_calls([call("Nome. Campo de edição."),
-                                       call("Mensagem. Área de texto. Enter abre o editor."), call("Receber notícias"),
-                                       call("Marcado.", speak=True), call("Quadros da página", speak=True),
+        self.ui.write_page.assert_has_calls([call("Nome"), call("Mensagem")])
+        self.ui.write.assert_has_calls([call("Quadros da página", speak=True),
                                        call("Fim da página", speak=True), call("Início da leitura.", speak=True)])
+        self.ui.write_page.assert_any_call("Receber notícias. Marcado.")
         self.ui.write_page.assert_has_calls([call("Botão Enviar."), call("Botão Limpar."),
                                              call("Botão Fechar. Indisponível."), call("Botão.")])
         view.notice("back", "Voltando à página anterior.", interruptible=True)
@@ -1201,7 +1411,7 @@ class ControlAndAudioTests(unittest.TestCase):
 
     def test_shortcut_confirmation_respects_the_reading_profile_and_a_waiting_key(self):
         player = SoundPlayer(SoundLibrary(ROOT), Mock())
-        self.assertFalse(player.access_clicks())
+        self.assertFalse(player.double_click("access_key"))
         player = SoundPlayer(SoundLibrary(ROOT), Mock(), queue=Mock())
         view = Presentation(self.ui, player, Mock())
         with patch.object(player, "_play_samples", side_effect=[True, False]) as clicks, patch.object(view, "notice") as notice:
@@ -1246,12 +1456,13 @@ class ControlAndAudioTests(unittest.TestCase):
     def test_rapid_arrows_defer_speech_of_buttons_and_frames(self):
         player = Mock(mode="normal")
         player.quick_tags.return_value = True
+        player.tags.return_value = set()
         view = Presentation(self.ui, player, Mock())
         view.announce(item("button", "Sobre este resultado"), rapid=True)
         view.announce(item("frame", "Quadro incorporado"), rapid=True)
         view.announce(item("separator", "Separador"), rapid=True)
-        self.ui.defer_navigation_text.assert_has_calls([call("Botão Sobre este resultado.", delay=0.065),
-                                                        call("Quadro incorporado"),
+        self.ui.write_page.assert_called_with("Sobre este resultado")
+        self.ui.defer_navigation_text.assert_has_calls([call("Quadro incorporado"),
                                                         call("Separador")])
         self.ui.write.assert_not_called()
 
@@ -1363,6 +1574,77 @@ class ControlAndAudioTests(unittest.TestCase):
                 self.assertEqual([None] if accepts_silence else [None, None], played[2:])
                 report.assert_called_once()
 
+    def test_cue_returns_only_after_winmm_and_handles_cancellation(self):
+        from concurrent.interpreters import create_queue
+        samples = pcm_wave(bytes(100), 1, 11025)
+        api = Mock()
+        device = NavigationWave()
+        device.api = api
+        api.waveOutOpen.return_value = 1
+        self.assertFalse(device.start(samples))
+        api.waveOutOpen.return_value = 0
+        api.waveOutPrepareHeader.return_value = 1
+        self.assertFalse(device.start(samples))
+        api.waveOutPrepareHeader.return_value = 0
+        api.waveOutWrite.return_value = 1
+        self.assertFalse(device.start(samples))
+        api.waveOutWrite.return_value = 0
+        self.assertTrue(device.start(samples))
+        device.header.flags = 1
+        device.close()
+        api.waveOutReset.assert_called_once()
+        api.waveOutClose.assert_called_once()
+
+        results, done = create_queue(3), create_queue(3)
+        commands = Mock()
+        commands.get_nowait.side_effect = [(1, 0, samples, False, 1), (2, 0, samples, False, 1),
+                                            (3, 0, b"bad", False, 1), None]
+        commands.empty.return_value = False
+        def submit(header, pointer, size):
+            pointer._obj.flags = int(api.waveOutWrite.call_count == 1)
+            return 0
+        api.waveOutWrite.reset_mock()
+        api.waveOutWrite.side_effect = submit
+        with (patch("audio_windows.NavigationWave", return_value=device),
+              patch("audio_windows.kernel.WaitForSingleObject", return_value=0),
+              patch("audio_windows.kernel.SetEvent"), patch("audio_windows.ctypes.windll.winmm.PlaySoundW", return_value=0)):
+            run_wave_device(commands, 7, results, 8, done)
+        channel = Mock(completed=done)
+        self.assertTrue(WaveQueue.played(channel, 1))
+        with self.assertRaises(RuntimeError):
+            WaveQueue.played(channel, 3)
+        self.assertFalse(WaveQueue.played(channel, 2))
+        channel.worker.is_alive.return_value = False
+        with self.assertRaises(RuntimeError):
+            WaveQueue.played(channel, 2)
+
+    def test_help_distinguishes_clearing_and_removing_a_line(self):
+        view = Presentation(self.ui, Mock(), Mock())
+        view.help()
+        help_text = " ".join(c.args[0] for c in self.ui.write.call_args_list)
+        self.assertIn("Control F1 lê a linha", help_text)
+        self.assertIn("Control Y limpa a linha", help_text)
+        self.assertIn("F7 remove a linha atual", help_text)
+
+    def test_original_help_and_cues(self):
+        player = SoundPlayer(SoundLibrary(ROOT), Mock(), self.ui.waiting, queue=Mock())
+        view = Presentation(self.ui, player, Mock())
+        with patch.object(player, "play", return_value=True) as play:
+            view.menu_help()
+            expected = "01 02 03 04 05 06 07 08 09A 10 12 13 14 15 16 19".split()
+            self.assertEqual(["WBAJU" + n for n in expected], [c.args[1] for c in play.call_args_list])
+            for mode in ("normal", "detalhado"):
+                player.mode = mode
+                for kind, control, checked, expected in (("form", "", False, f"tag:{mode}:FORM"),
+                        ("button", "submit", False, "button"), ("toggle", "checkbox", False, "boxunchecked"),
+                        ("toggle", "checkbox", True, "boxchecked"), ("form_end", "", False, None)):
+                    play.reset_mock()
+                    view.announce(item(kind, "Cadastro", tags=["FORM", "/FORM"], inputType=control, checked=checked))
+                    self.assertEqual([expected] if expected else [], [c.args[1] for c in play.call_args_list])
+                    if kind in ("button", "toggle"):
+                        label = "Botão Cadastro." if kind == "button" else "Cadastro. " + ("Marcado." if checked else "Desmarcado.")
+                        self.ui.write_page.assert_called_with("Cadastro" if mode == "normal" else label)
+
     def test_isolated_device_accepts_latest_command_and_reports_playback(self):
         from concurrent.interpreters import create_queue, QueueEmpty
 
@@ -1390,7 +1672,7 @@ class ControlAndAudioTests(unittest.TestCase):
 class InterfaceTests(unittest.TestCase):
     def setUp(self):
         keycodes = {key: getattr(KEYS, key) for key in vars(KEYS) if not key.startswith("_")}
-        keycodes["sintBip"] = Mock()
+        keycodes.update(sintBip=Mock(), falaHora=Mock(), falaDia=Mock())
         self.dvcs = Mock(**keycodes)
         self.trace = Mock()
         with patch.dict(sys.modules, {"dvcs": self.dvcs}):
@@ -1470,6 +1752,21 @@ class InterfaceTests(unittest.TestCase):
         self.dvcs.sintetiza.assert_called_once_with("Último elo")
         self.ui.stop_for_navigation()
         self.assertEqual(2, self.dvcs.sintPara.call_count)
+
+    def test_option_echo_uses_dosvox_setting_and_yields_to_typing(self):
+        for option, expected in (("SIM", True), ("", True), ("Não", False), ("N", False)):
+            with self.subTest(option=option):
+                self.dvcs.sintAmbiente.side_effect = lambda section, key: {
+                    ("DOSVOX", "ECOAROPCAO"): option, ("DOSVOX", "FALANDO"): "NÃO"
+                }.get((section, key), "")
+                self.dvcs.keyPressed.return_value = False
+                self.dvcs.sintSoletra.reset_mock()
+                with self.ui:
+                    self.ui.echo_option(b"t")
+                    self.dvcs.write.assert_called_with("t")
+                    self.dvcs.keyPressed.return_value = True
+                    self.ui.echo_option(b"n")
+                self.assertEqual([call("t")] if expected else [], self.dvcs.sintSoletra.call_args_list)
 
     def test_liane_is_initialized_using_dosvox_ini_and_restores_the_working_directory(self):
         original = Path.cwd()
@@ -1575,26 +1872,286 @@ class InterfaceTests(unittest.TestCase):
             self.assertFalse(self.ui.configure_webvox().loading_click)
         self.dvcs.sintGravaAmbiente.assert_called_once_with("WEBVOX", "CLEK", "N")
 
+    def field_keys(self, *keys, initial="", limit=None, **options):
+        self.dvcs.screenSize.return_value = (80, 25)
+        self.dvcs.DELETE = b"\0S"
+        self.dvcs.keyPressed.return_value = False
+        self.dvcs.dvcsLeTecla.side_effect = keys
+        return self.ui.edit_field(initial, limit, **options)
+
+    def test_field_word_review_and_position_follow_unsaved_edits(self):
+        value = self.field_keys(KEYS.HOME, KEYS.F1, KEYS.CONTROL_F1, b"\x0b", KEYS.F1, KEYS.F1, KEYS.F1, KEYS.F1,
+                                b"!", KEYS.CONTROL_F1, KEYS.ENTER, initial="ação 123 TV.")
+        self.assertEqual("ação 123 TV.!", value)
+        self.assertEqual([call("ação"), call("5"), call("123")], self.dvcs.sintetiza.call_args_list)
+        self.assertEqual([call("TV"), call("."), call("!")], self.dvcs.sintSoletra.call_args_list)
+        self.assertEqual([call("ação 123 TV."), call(value)], self.dvcs.sintWriteln.call_args_list)
+        self.assertEqual(2, self.dvcs.sintBip.call_count)  # Home e F1 após a última palavra.
+
+    def test_column_and_word_motion_with_spaces_and_punctuation(self):
+        value = self.field_keys(b"\0t", b"\0s", b"\0s", b"\0s", b"\0s", b"\0s", b"\0t", b"x", KEYS.ENTER,
+                                initial="um  dois. 4")
+        self.assertEqual("um  xdois. 4", value)
+        self.assertEqual(2, self.dvcs.sintBip.call_count)
+        self.assertEqual(5, self.dvcs.sintClek.call_count)
+
+    def test_shift_selection_replace_copy_cut_and_undo(self):
+        with patch("interface.copy_to_clipboard") as copy, patch.object(self.ui, "shift_pressed", return_value=True):
+            value = self.field_keys(KEYS.ESQUERDA, KEYS.ESQUERDA, b"\x03", b"x", KEYS.ENTER, initial="ação")
+            self.assertEqual("açx", value)
+            copy.assert_called_once_with("ão")
+            self.assertEqual("abc ", self.field_keys(b"\0s", b"\x18", KEYS.ENTER, initial="abc xyz"))
+            copy.assert_called_with("xyz")
+            self.assertEqual("a", self.field_keys(KEYS.ESQUERDA, b"\x7f", KEYS.ENTER, initial="a😀", limit=3))
+        with patch("interface.copy_to_clipboard") as copy, patch("interface.clipboard_text", return_value="a\r\nb"):
+            self.assertEqual("a b", self.field_keys(b"\x00\xff", b"\x01", b"\x00\xfe", KEYS.ENTER, initial="Nome"))
+            copy.assert_called_once_with("Nome")
+            self.assertEqual("", self.field_keys(b"\x18", KEYS.ENTER, initial="cortar"))
+            copy.side_effect = OSError()
+            self.assertEqual("seguro", self.field_keys(b"\x18", KEYS.ENTER, initial="seguro"))
+            self.dvcs.sintWriteln.assert_called_with("Não foi possível copiar o texto.")
+            self.assertEqual("", self.field_keys(b"\x03", KEYS.ENTER))
+
+    def test_f7_removes_first_blank_or_last_line_while_ctrl_y_leaves_a_blank(self):
+        for keys, expected, removals in (
+            ((KEYS.F7,), "\nFim", 1),
+            ((KEYS.BAIXO, KEYS.F7), "Início\nFim", 1),
+            ((KEYS.BAIXO, KEYS.BAIXO, KEYS.F7, b"x"), "Início\nx", 1),
+            ((b"\x19",), "\n\nFim", 0),
+            ((KEYS.F7, KEYS.F7, KEYS.F7, b"x"), "x", 3),
+        ):
+            with self.subTest(keys=keys):
+                removed = Mock()
+                self.assertEqual(expected, self.field_keys(*keys, KEYS.ESC, initial="Início\n\nFim",
+                                                           line_removed=removed, insert_lines=True))
+                self.assertEqual(removals, removed.call_count)
+
+    def test_restore_only_current_line_and_word_deletion(self):
+        self.assertEqual("um\n!dois\nfim", self.field_keys(KEYS.ENTER, b"\x19", b"x", b"\x15", b"!", KEYS.ESC,
+                                                         line_removed=Mock(), initial="um\ndois\nfim"))
+        self.assertEqual(3, self.dvcs.sintBip.call_count)
+        self.assertEqual("fim", self.field_keys(KEYS.HOME, KEYS.DIREITA, b"\x7f", KEYS.ENTER, initial="um  fim"))
+        self.assertEqual("", self.field_keys(b"\x7f", KEYS.ENTER))
+        self.assertEqual(5, self.dvcs.sintBip.call_count)
+        self.assertEqual("x😀", self.field_keys(b"\x19", b"\x15", b"x", b"y", KEYS.ENTER, initial="😀", limit=3))
+
+    def test_secret_field_never_reads_or_copies_the_password(self):
+        self.ui.open_external = Mock()
+        with patch("interface.copy_to_clipboard") as copy:
+            result = self.field_keys(b"z", KEYS.F1, KEYS.CONTROL_F1, b"\x0b", b"\x03", b"\x00\xff",
+                                     b"\x18", b"\x1c", b"\xde", KEYS.F12, b"\0s", KEYS.ENTER, secret=True)
+        self.assertEqual("z", result)
+        copy.assert_not_called()
+        self.ui.open_external.assert_not_called()
+        self.dvcs.sintWriteln.assert_not_called()
+        self.dvcs.sintSoletra.assert_not_called()
+        self.dvcs.sintetiza.assert_not_called()
+        self.assertEqual(["edit_start", "edit_end"], [c.args[0] for c in self.trace.call_args_list])
+        self.assertIsNone(self.field_keys(b"\x19", b"\x15", KEYS.ENTER, secret=True))
+
+    def test_field_echo_time_date_and_close_commands(self):
+        self.assertEqual("xy", self.field_keys(KEYS.F4, b"x", KEYS.F4, b"y", KEYS.F8, KEYS.CONTROL_F8, b"\x02"))
+        self.dvcs.sintSoletra.assert_called_once_with("y")
+        self.dvcs.falaHora.assert_called_once_with()
+        self.dvcs.falaDia.assert_called_once_with()
+        self.assertIsNone(self.ui.pending_key)
+        self.assertEqual("ok", self.field_keys(b"\xde", b"\n", initial="ok"))
+        self.dvcs.sintWriteln.assert_called_with("ok")
+        self.assertIsNone(self.ui.pending_key)
+        self.assertEqual("", self.field_keys(KEYS.CONTROL_F9))
+        self.assertEqual(KEYS.CONTROL_F9, self.ui.pending_key)
+        self.ui.pending_key = None
+        with patch.object(self.ui, "alt_pressed", return_value=True):
+            self.assertEqual("", self.field_keys(KEYS.CONTROL_F9, KEYS.F1))
+            self.dvcs.leitorDeTela.assert_called_once_with()
+            self.assertEqual(KEYS.F1, self.ui.pending_key)
+
+    def test_field_speed_changes_current_speech_only_and_escape_preserves_it(self):
+        with self.ui:
+            base = self.ui.speech
+            self.field_keys(KEYS.CONTROL_F4, KEYS.ESC, KEYS.ESC)
+            self.assertEqual(base, self.ui.speech)
+            self.field_keys(KEYS.CONTROL_F4, b"2", KEYS.ESC)
+            self.assertEqual(2, self.ui.speech.speed)
+            self.dvcs.sintGravaAmbiente.assert_not_called()
+
+    def test_battery_key_and_f12_respect_the_current_word(self):
+        self.ui.open_external = Mock()
+        with patch("interface.ctypes.windll.kernel32.GetSystemPowerStatus") as status:
+            def supply(data):
+                data[1], data[2] = next(replies)
+                return 1
+            replies = iter([(128, 0), (0, 72), (0, 255), (255, 255)])
+            status.side_effect = supply
+            self.field_keys(*([KEYS.CONTROL_F11] * 4), KEYS.F12, KEYS.ESC, initial="visite www.exemplo.test.")
+        self.ui.open_external.assert_called_once_with("https://www.exemplo.test")
+        self.dvcs.sintWriteln.assert_any_call("Bateria em 72 por cento. Fora da tomada.")
+        self.field_keys(KEYS.F12, KEYS.ESC)
+        self.dvcs.sintBip.assert_called_once_with()
+
+    def test_phonetic_and_dtmf_use_recordings_and_yield_to_typing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.ui.audio = SimpleNamespace(letters=folder)
+            for name in ("_FON97", "dtmf_1", "dtmf_X"):
+                (Path(folder) / (name + ".wav")).touch()
+            with patch.object(self.ui, "alt_pressed", return_value=True), patch.object(self.ui, "wait_input"):
+                self.field_keys(KEYS.HOME, KEYS.DIREITA, b"\x1c", KEYS.ESC, initial="a1,*#")
+            self.assertEqual(["_FON97", "dtmf_1", "dtmf_X"],
+                             [Path(c.args[0]).name for c in self.dvcs.sintSom.call_args_list])
+            self.dvcs.sintSoletra.assert_not_called()
+            self.dvcs.keyPressed.side_effect = [True]
+            self.ui.play_digits("1")
+            self.assertEqual(3, self.dvcs.sintSom.call_count)
+
+    def test_dosvox_erase_commands_preserve_opposite_side_and_release_capacity(self):
+        for key, expected, event in ((b"\x13", "xdef", "erase_left"), (b"\x04", "abcx", "erase_right"),
+                                     (b"\x19", "x", "erase_line")):
+            with self.subTest(key=key):
+                self.ui.play_notice = Mock(return_value=True)
+                value = self.field_keys(*([KEYS.ESQUERDA] * 3), key, b"x", KEYS.ENTER, initial="abcdef", limit=6)
+                self.assertEqual(expected, value)
+                self.assertEqual(KEYS.BAIXO, self.ui.pending_key)
+                self.ui.play_notice.assert_called_once_with(event, interruptible=True)
+                self.ui.pending_key = None
+        self.assertEqual("xy", self.field_keys(KEYS.ESQUERDA, b"\x13", b"x", KEYS.ENTER, initial="😀y", limit=3))
+
+    def test_erase_feedback_fallback_no_text_leak_and_cancel(self):
+        self.assertIsNone(self.field_keys(KEYS.ENTER, secret=True))
+        self.ui.pending_key = None
+        self.assertEqual("", self.field_keys(b"k", b"\x19", KEYS.ENTER, secret=True))
+        self.dvcs.sintSoletra.assert_not_called()
+        self.dvcs.sintWriteln.assert_called_once_with("Campo apagado.")
+        self.ui.pending_key = None
+        self.assertIsNone(self.field_keys(b"\x19", KEYS.ESC, initial="preservado"))
+        self.assertIsNone(self.ui.pending_key)
+        self.assertEqual("", self.field_keys(b"\x13", b"\x04", b"\x19", KEYS.ENTER))
+        self.assertEqual(KEYS.BAIXO, self.ui.pending_key)
+
+    def test_multiline_feedback_reads_only_content_and_clicks_twice_on_blank_lines(self):
+        original = "  Primeira  \n\n  \nÚltima"
+        result = self.field_keys(KEYS.ENTER, KEYS.BAIXO, KEYS.BAIXO, KEYS.CIMA, KEYS.CIMA,
+                                 KEYS.CIMA, KEYS.ESC, initial=original, line_removed=Mock())
+        self.assertEqual(original, result)
+        self.assertEqual([call("  Primeira  "), call("Última"), call("  Primeira  ")],
+                         self.dvcs.sintWriteln.call_args_list)
+        self.assertEqual(8, self.dvcs.sintClek.call_count)
+        self.dvcs.sintBip.assert_not_called()
+
+    def test_rich_editor_reads_suffix_after_split_and_clicks_when_empty(self):
+        result = self.field_keys(b"a", b"b", KEYS.ESQUERDA, KEYS.ENTER, KEYS.DIREITA, KEYS.ENTER, KEYS.ESC,
+                                 insert_lines=True, line_removed=Mock())
+        self.assertEqual("a\nb\n", result)
+        self.dvcs.sintWriteln.assert_called_once_with("b")
+        self.assertEqual(4, self.dvcs.sintClek.call_count)
+
+    def test_empty_line_does_not_delay_or_consume_pending_typing(self):
+        self.dvcs.keyPressed.side_effect = [False, True, False]
+        result = self.field_keys(b"x", KEYS.ESC, line_removed=Mock())
+        self.assertEqual("x", result)
+        self.dvcs.sintClek.assert_called_once_with()
+        self.dvcs.sintSoletra.assert_called_once_with("x")
+        self.dvcs.sintWriteln.assert_not_called()
+
+    def test_enter_in_rich_editor_splits_without_replacing_the_next_paragraph(self):
+        result = self.field_keys(KEYS.ESQUERDA, KEYS.ENTER, b"x", KEYS.ENTER, KEYS.ESC,
+                                 initial="ab\nfinal", insert_lines=True, line_removed=Mock())
+        self.assertEqual("a\nx\nb\nfinal", result)
+        result = self.field_keys(KEYS.ENTER, KEYS.ESC, initial="a", limit=1, insert_lines=True, line_removed=Mock())
+        self.assertEqual("a", result)
+        self.dvcs.sintBip.assert_called_once()
+
+    def test_enter_preserves_neighboring_lines_and_ctrl_y_clears_current_line(self):
+        value = self.field_keys(KEYS.ENTER, b"\x19", b"x", KEYS.ENTER, KEYS.ENTER, b"y", KEYS.TAB,
+                                initial="um\ndois\ntrês", line_removed=Mock())
+        self.assertEqual("um\nx\ntrês\ny", value)
+        self.assertIsNone(self.ui.pending_key)
+
+    def test_address_uses_native_speech_when_recording_fails(self):
+        self.dvcs.screenSize.return_value = (80, 25)
+        self.dvcs.keyPressed.return_value = False
+        self.dvcs.sintEdita.return_value = ("endereço", KEYS.ENTER)
+        self.assertEqual("endereço", self.ui.edit("Trazer", announcement=lambda: False))
+        self.dvcs.sintetiza.assert_called_once_with("Trazer")
+
+    def test_empty_line_bounds_grow_and_shrink_without_padding(self):
+        result = self.field_keys(KEYS.ESQUERDA, KEYS.DIREITA, KEYS.BACKSPACE, b"\0S",
+                                 b"a", b" ", KEYS.DIREITA, KEYS.HOME, KEYS.ESQUERDA,
+                                 KEYS.DIREITA, b"\0S", KEYS.END, KEYS.BACKSPACE, KEYS.DIREITA, KEYS.ENTER)
+        self.assertEqual("", result)
+        boundaries = [c.kwargs for c in self.trace.call_args_list if c.args[0] == "edit_boundary"]
+        expected = [(0, 0)] * 4 + [(2, 2), (0, 2), (0, 2), (1, 1), (0, 0)]
+        self.assertEqual([dict(position=p, length=n) for p, n in expected], boundaries)
+        self.assertEqual(len(expected), self.dvcs.sintBip.call_count)
+        self.assertEqual([call("a"), call(" "), call("a"), call(" "), call("a")],
+                         self.dvcs.sintSoletra.call_args_list)
+
+    def test_selection_limits_and_password_feedback(self):
+        self.assertEqual("x", self.field_keys(b"\x01", b"\0S", b"x", b"z", KEYS.ENTER, limit=1, initial="a"))
+        self.dvcs.sintBip.assert_called_once()
+        self.dvcs.sintSoletra.assert_called_once_with("x")
+        self.trace.reset_mock()
+        self.assertEqual("d", self.field_keys(b"d", KEYS.DIREITA, KEYS.ENTER, secret=True))
+        self.assertEqual(2, self.dvcs.sintBip.call_count)
+        self.assertEqual(["edit_start", "edit_end"], [c.args[0] for c in self.trace.call_args_list])
+
+    def test_line_limits_are_local_and_count_characters(self):
+        self.field_keys(KEYS.CIMA, KEYS.END, KEYS.BAIXO, KEYS.END, KEYS.BAIXO, KEYS.ENTER, KEYS.ESC,
+                        initial="😀\nxyz", line_removed=Mock(), limit=6)
+        self.assertEqual(5, self.dvcs.sintBip.call_count)
+        self.trace.assert_any_call("edit_boundary", position=1, length=1)
+        self.trace.assert_any_call("edit_boundary", position=3, length=3)
+
     def test_textarea_moves_removes_and_appends_lines(self):
         removed = Mock()
-        self.dvcs.sintEdita.side_effect = [
-            ("Primeira", KEYS.CIMA[-1:]), ("Primeira", KEYS.BAIXO[-1:]),
-            ("Remover", KEYS.F7[-1:]), ("Última", KEYS.ENTER), ("Nova", KEYS.TAB),
-        ]
-        self.assertEqual("Primeira  \nÚltima\nNova", self.ui.edit_textarea("Primeira  \nRemover\nÚltima", removed))
-        self.assertEqual(["Primeira  ", "Primeira  ", "Remover", "Última", ""],
-                         [entry.args[0] for entry in self.dvcs.sintEdita.call_args_list])
+        wide = "a" * 1000
+        result = self.field_keys(KEYS.CIMA, KEYS.BAIXO, KEYS.F7, KEYS.ENTER, b"x", KEYS.TAB,
+                                 initial=wide + "\nRemover\nÚltima  ", line_removed=removed)
+        self.assertEqual(wide + "\nÚltima  \nx", result)
         removed.assert_called_once()
+        self.assertEqual("", self.field_keys(KEYS.F7, KEYS.ESC, initial="Única", line_removed=removed))
 
-    def test_textarea_preserves_unsupported_lines_and_can_remove_the_only_line(self):
-        wide = "a" * 256
-        unicode_line = "\ud800"
-        with patch.object(self.ui, "key", side_effect=[KEYS.BAIXO, KEYS.BAIXO]):
-            self.dvcs.sintEdita.return_value = ("Editada", KEYS.ESC)
-            self.assertEqual(f"{wide}\n{unicode_line}\nEditada", self.ui.edit_textarea(f"{wide}\n{unicode_line}\nLinha", Mock()))
-        self.dvcs.sintEdita.assert_called_once_with("Linha", 1, 5, 255, True)
-        self.dvcs.sintEdita.side_effect = [("Única", KEYS.F7[-1:]), ("", KEYS.ESC)]
-        self.assertEqual("", self.ui.edit_textarea("Única", Mock()))
+    def test_inline_field_growth_cursor_arrows_and_secrets(self):
+        value = self.field_keys(*([b"a"] * 513), KEYS.HOME, b"b", KEYS.DIREITA, b"\0S", KEYS.END,
+                                KEYS.ESQUERDA, KEYS.BACKSPACE, b"c", KEYS.BAIXO)
+        self.assertEqual("b" + "a" * 510 + "ca", value)
+        self.assertEqual(KEYS.BAIXO, self.ui.pending_key)
+        self.assertIsNone(self.field_keys(KEYS.ESC))
+        self.dvcs.reset_mock()
+        self.assertEqual("ss", self.field_keys(b"s", b"s", b"s", KEYS.CIMA, secret=True, limit=2))
+        self.assertEqual(KEYS.CIMA, self.ui.pending_key)
+        self.dvcs.sintSoletra.assert_not_called()
+        self.assertEqual("**", self.dvcs.write.call_args.args[0])
+        self.assertEqual("", self.field_keys(b"x", KEYS.ENTER, limit=0))
+        with patch("interface.clipboard_text", return_value="a\r\n😀xyz"):
+            self.assertEqual("a 😀", self.field_keys(b"\x01", b"\x16", KEYS.ENTER, initial="Original", limit=4))
+            self.assertEqual("a\n😀", self.field_keys(b"\x16", KEYS.ESC, line_removed=Mock(), limit=4))
+        buf = FieldBuffer("a\nb", 3)
+        buf.change_line(1)
+        buf.change_line(1, True)
+        buf.insert("d")
+        self.assertEqual("a\nb", buf.value())
+
+    def test_pending_voice_in_editor_yields_to_input(self):
+        self.ui.page_voice = Mock()
+        self.ui.page_voice.speaking.side_effect = [True, True]
+        self.dvcs.keyPressed.side_effect = [False, True]
+        self.dvcs.dvcsLeTecla.return_value = b"a"
+        with patch.object(self.ui, "wait_input"):
+            self.assertEqual(b"a", self.ui.field_key())
+        self.ui.page_voice.poll.assert_called_once()
+        self.ui.page_voice.cancel.assert_called_once()
+
+    def test_reading_options(self):
+        self.dvcs.sintAmbiente.return_value = ""
+        with patch.object(self.ui, "confirm", return_value=True):
+            self.dvcs.formEdita.return_value = ({"Margeador em caracteres, zero desativa": "-1"}, KEYS.ESC)
+            self.ui.configure_webvox()
+            self.dvcs.sintGravaAmbiente.assert_not_called()
+            self.dvcs.formEdita.return_value = ({"Margeador em caracteres, zero desativa": "200",
+                                              "Página inicial": "https://teste.test/A"}, KEYS.ESC)
+            self.ui.configure_webvox()
+            self.dvcs.sintGravaAmbiente.assert_any_call("WEBVOX", "MARGEADOR", "200")
+            self.dvcs.sintGravaAmbiente.assert_any_call("WEBVOX", "PAGINAINICIAL", "https://teste.test/A")
 
     def test_profile_configuration_displays_and_updates_the_active_mode(self):
         entries = {("WEBVOX", "MODOFALA"): "N"}
@@ -1904,7 +2461,7 @@ class BookmarkTests(unittest.TestCase):
         self.original = self.root / "ORIGEM.ini"
         self.original.write_text("; Comentário\nhttps://exemplo.test/?a=um&b=dois=Página\ninadequado\n", encoding="cp1252")
         self.store = BookmarkStore(self.root / "perfil/favoritos.sqlite3", self.original)
-        self.ui = Mock(dvcs=KEYS)
+        self.ui = Mock(dvcs=Mock(**{**vars(KEYS), "sintBip": Mock(), "falaHora": Mock(), "falaDia": Mock()}))
         self.presentation = Mock()
         self.menu = BookmarkMenu(self.store, self.ui, self.presentation)
         self.default = "Páginas selecionadas"
@@ -1944,7 +2501,7 @@ class BookmarkTests(unittest.TestCase):
         ini = {"ARQWEBCATAL": '"catálogos/lista.ini"', "ARQWEBSELEC": ' "seleção.ini" ', "PREFERIDA": '"início local.html"'}
         profile = DosvoxBookmarks(self.root, lambda _, key: ini.get(key, ""), Mock())
         self.menu.import_dosvox(profile)
-        self.assertEqual(["Catálogo", self.default, "Vazio"], self.store.catalogs())
+        self.assertEqual(["Catálogo", "Pendente", self.default, "Vazio"], self.store.catalogs())
         self.assertEqual([("https://exemplo.test/inicial", "Minha seleção")],
                          [entry[1:] for entry in self.store.entries(self.default)])
         self.assertEqual([("https://exemplo.test/?a=um&b=dois", "Notícia")],
@@ -1966,7 +2523,7 @@ class BookmarkTests(unittest.TestCase):
         (self.root / "quebrado.ini").write_bytes(b"\xef\xbb\xbf\xff")
         profile = DosvoxBookmarks(self.root, lambda _, key: "exemplo.test" if key == "PREFERIDA" else "", Mock())
         self.menu.import_dosvox(profile)
-        self.assertEqual([self.default], self.store.catalogs())
+        self.assertEqual(["Invalido", self.default], self.store.catalogs())
         self.assertEqual([(original_id, "https://exemplo.test/?a=um&b=dois", "Página"),
                           (original_id + 1, "https://exemplo.test/legado", "Consulta")], self.store.entries(self.default))
         self.assertEqual("https://exemplo.test/moderno", self.store.preferred())
@@ -1977,71 +2534,161 @@ class BookmarkTests(unittest.TestCase):
             self.menu.import_dosvox(profile)
         self.presentation.notice.assert_called_with("write_error", "Problema no catálogo de páginas selecionadas.")
 
-    def test_menu_catalog_creation_import_and_errors(self):
+    def keys(self, *keys, inputs=(), manage=False, current=None):
+        self.ui.key.side_effect = keys
+        self.ui.dvcs.sintReadln.side_effect = inputs
+        navigate = Mock(return_value="loading")
+        self.menu.open(current, navigate, manage=manage)
+        self.ui.choose.assert_not_called()
+        return navigate
+
+    def notices(self):
+        return [c.args[0] for c in self.presentation.notice.call_args_list]
+
+    def said(self):
+        return [c.args[0] for c in self.ui.write.call_args_list]
+
+    def test_index_absent_empty_and_explicit_order(self):
+        self.assertIsNone(self.store.index())
+        self.keys(KEYS.ESC)
+        self.assertEqual(["browse_or_add"], self.notices())
+        index = self.root / "webcatal.ini"
+        index.write_text("", encoding="cp1252")
+        profile = DosvoxBookmarks(self.root, lambda *_: "", Mock())
+        self.menu.import_dosvox(profile)
+        self.assertEqual([], self.store.index())
+        self.keys(KEYS.ENTER, b"a", b"e", b"x", KEYS.CIMA, KEYS.BAIXO, KEYS.ESC)
+        self.assertEqual(["catalogs_empty", "catalog_no_selection", "catalog_continue",
+                          "no_catalog", "catalog_continue", "catalog_continue", "catalog_invalid",
+                          "catalog_continue", "catalog_first", "catalog_last"], self.notices()[1:])
+        self.assertFalse(self.said())
+        self.keys(b"c", b"c", b"c", b"c", KEYS.ESC, inputs=["Zulu", "Água", "Água", ""])
+        self.assertEqual(["Água", "Zulu"], self.store.index())
+        self.assertIn("Já existe um catálogo com esse nome.", self.said())
+        self.keys(KEYS.BAIXO, KEYS.ENTER, b"f", KEYS.ESC)
+        self.assertIn("empty_catalog", self.notices())
+
+    def test_index_order_follows_webcatal_until_creation(self):
+        (self.root / "webcatal.ini").write_text("Zona=ORIGEM.ini\nÁgua=a.ini\n", encoding="cp1252")
+        self.menu.import_dosvox(DosvoxBookmarks(self.root, lambda *_: "", Mock()))
+        self.assertEqual(["Zona", "Água"], self.store.index())
+        self.store.create("Casa")
+        self.assertEqual(["Água", "Casa", "Zona"], self.store.index())
+        for i in range(26):
+            self.store.create(f"Novo {i}")
+        self.assertEqual(29, len(self.store.index()))
+
+    def test_catalog_creation_import_rename_delete_and_errors(self):
         imported = self.root / "Importadas.ini"
         imported.write_bytes(self.original.read_bytes())
-        navigate = Mock()
-        self.ui.choose.side_effect = [0, 1, 1, ("rename", 2), ("delete", 2), ("delete", 0), ("edit", 0), None]
-        self.ui.edit.side_effect = [" Leitura ", str(imported), str(imported), "Leitura"]
-        self.ui.confirm.return_value = True
-        self.menu.open(None, navigate)
+        self.ui.edit.side_effect = [str(imported), str(imported), "Leitura", "Consultas", ""]
+        self.keys(b"C", KEYS.INSERT, KEYS.INSERT, KEYS.BAIXO, KEYS.F2, KEYS.F2, KEYS.F2,
+                  b"r", b"n", b"a", b"s", KEYS.ESC, inputs=[" Leitura "], manage=True)
         self.assertEqual(["Leitura", self.default], self.store.catalogs())
-        self.presentation.notice.assert_any_call("catalog_created", "Catálogo criado.")
-        self.presentation.notice.assert_any_call("catalog_deleted", "Catálogo excluído.")
-        self.presentation.notice.assert_any_call("no_catalog", "Escolha um catálogo para esta ação.")
-        self.presentation.notice.assert_any_call("catalog_no_selection", "Nenhum catálogo selecionado.")
-        self.ui.write.assert_any_call("Já existe um catálogo com esse nome.")
-        self.ui.choose.side_effect = [1]
+        self.assertIn("catalog_created", self.notices())
+        self.assertEqual(1, self.notices().count("catalog_deleted"))
+        self.assertIn("Já existe um catálogo com esse nome.", self.said())
         self.ui.edit.side_effect = [str(self.root / "ausente.ini")]
-        self.menu.open(None, navigate)
-        self.presentation.notice.assert_called_with("write_error", "Problema no catálogo de páginas selecionadas.")
-        navigate.assert_not_called()
+        self.keys(KEYS.INSERT)
+        self.assertEqual("write_error", self.notices()[-1])
         blank = self.root / "Vazias.ini"
         blank.write_bytes(b"; Nenhuma\n")
-        self.ui.choose.side_effect = [1, None]
-        self.ui.edit.side_effect = [str(blank)]
-        self.menu.open(None, navigate)
-        self.presentation.notice.assert_any_call("empty_catalog", "O arquivo não contém páginas selecionadas.")
+        self.ui.edit.side_effect = ["", str(blank)]
+        self.keys(KEYS.INSERT, KEYS.INSERT, KEYS.ESC)
+        self.assertEqual("empty_catalog", self.notices()[-1])
+        with patch.object(self.store, "options", side_effect=sqlite3.OperationalError("Erro")):
+            self.assertIsNone(self.menu.browse())
+        self.assertEqual("write_error", self.notices()[-1])
 
-    def test_menu_favorites_open_add_and_remove(self):
-        navigate = Mock()
-        self.ui.choose.side_effect = [2, ("info", 1), ("remove", 1), ("remove", 1), ("add", 0), 1]
-        self.ui.confirm.side_effect = [False, True]
-        self.ui.edit.side_effect = [" local.test/pagina ", " Nova página "]
-        self.menu.open(None, navigate)
-        self.ui.write.assert_any_call("https://exemplo.test/?a=um&b=dois")
-        self.presentation.notice.assert_any_call("bookmark_removed", "Página removida.")
-        navigate.assert_called_once_with("https://local.test/pagina")
-        self.ui.choose.side_effect = [2, None, None]
-        self.menu.open(None, navigate)
-        self.assertEqual("Nova página", self.store.entries(self.default)[0][2])
+    def test_catalog_navigation_exact_speech_and_resume(self):
+        self.store.create("Arquivo", [("exemplo.test", "Exemplo")])
+        nav = self.keys(KEYS.CIMA, KEYS.BAIXO, KEYS.BAIXO, KEYS.BAIXO, KEYS.CIMA, KEYS.CIMA,
+                        KEYS.F1, b"t", KEYS.ENTER, b"f", KEYS.BAIXO, b"T")
+        nav.assert_called_once_with("http://exemplo.test")
+        self.assertEqual(["Arquivo", self.default, self.default, "Arquivo", "2", "Exemplo"], self.said())
+        self.assertEqual(["choose_catalog", "catalog_first", "catalog_last", "catalog_help",
+                          "catalog_help_delete", "catalog_help_create", "catalog_help_edit", "catalog_help_count",
+                          "catalog_help_open", "catalog_help_arrows", "catalog_count_begin", "catalog_count_end",
+                          "catalog_continue", "browse_or_add", "browse_catalog"], self.notices())
+        self.assertTrue(self.menu.resume_pending)
+        with patch.object(self.menu, "edit_catalog") as edit:
+            self.keys(b"e", KEYS.ESC)
+            edit.assert_called_once_with("Arquivo")
+        self.assertFalse(self.menu.resume_pending)
+        self.assertEqual(["catalog_continue", "catalog_continue"], self.notices()[-2:])
+        self.ui.edit.return_value = "Atualizado"
+        self.keys(KEYS.BAIXO, KEYS.F2, KEYS.ESC)
+        self.assertEqual("Atualizado", self.menu.browser.catalog)
+        self.keys(KEYS.BAIXO, b"r", b"S", KEYS.ESC)
+        self.assertEqual(self.default, self.menu.browser.catalog)
 
-    def test_legacy_catalog_counts_search_and_favorite_shortcuts(self):
-        self.store.add(self.default, "https://exemplo.test/segunda", "Segunda página")
-        self.ui.choose.side_effect = [("count", 0), ("help", 0), 2, ("next", 0), ("find", 0),
-                                      ("next", 1), ("next", 2), ("find", 2),
-                                      ("spell_label", 2), ("spell_url", 2), None, None]
-        self.ui.edit.side_effect = ["página", ""]
-        self.menu.open(None, Mock())
-        self.ui.write.assert_any_call("Catálogos disponíveis. 1.")
-        self.presentation.notice.assert_any_call("catalog_help_arrows", "Use as setas para percorrer os catálogos.")
-        self.presentation.notice.assert_any_call("catalog_continue", "Continue selecionando ou tecle Escape para sair.",
-                                                 interruptible=True)
-        self.ui.spell.assert_has_calls([call("Segunda página"), call("https://exemplo.test/segunda")])
-        self.presentation.notice.assert_any_call("find_missing", "Texto não encontrado a partir desta posição.")
-        self.ui.edit.side_effect = ["", "abc", "4", "2"]
-        self.assertEqual([1, 1, 1, 2], [self.menu._page_number(1, 2) for _ in range(4)])
+    def test_direct_add_blank_cancel_and_remove(self):
+        self.keys(b"a", inputs=[""])
+        self.assertEqual(["browse_or_add", "no_page", "bookmark_address", "cancel"], self.notices())
+        self.keys(b"a", inputs=[""], current=page(item("title", "Título")))
+        self.assertEqual(["browse_or_add", "bookmark_comment", "cancel"], self.notices()[-3:])
+        self.keys(b"a", inputs=[" local.test/pagina ", " Nova página "])
+        self.assertEqual(("local.test/pagina", "Nova página"), self.store.entries(self.default)[1][1:])
+        self.assertEqual(["browse_or_add", "no_page", "bookmark_address", "bookmark_comment"], self.notices()[-4:])
+        nav = self.keys(b"F", KEYS.BAIXO, b"a", KEYS.ENTER, b"R", b"n", KEYS.F7, b"s", b"i", KEYS.ENTER)
+        nav.assert_called_once_with("http://local.test/pagina")
+        self.assertEqual(["delete_confirm", "ok", "delete_confirm", "ok", "delete_confirm", "bookmark_removed"],
+                         self.notices()[-6:])
+        self.keys(b"f", KEYS.PAGEDOWN, b"a", b"s")
+        self.assertEqual("empty_catalog", self.notices()[-1])
+        self.assertEqual([], self.store.entries(self.default))
 
-    def test_catalog_feedback_uses_original_events_for_empty_list_and_key_boundaries(self):
-        self.store.delete(self.default)
-        self.ui.choose.return_value = None
-        self.menu.open(None, Mock())
-        self.presentation.notice.assert_called_with("catalogs_empty", "Nenhum catálogo cadastrado. F1 abre a ajuda.",
-                                                    interruptible=True)
-        feedback = self.ui.choose.call_args.kwargs["feedback"]
-        for reason in ("first", "last", "invalid"):
-            feedback(reason)
-            self.assertEqual(f"catalog_{reason}", self.presentation.notice.call_args.args[0])
+    def test_browse_boundaries_and_review(self):
+        self.store.add(self.default, "endereco", "Final")
+        self.keys(b"f", KEYS.CIMA, KEYS.ESQUERDA, KEYS.DIREITA, b"\x00s", b"\x00t", b"i", KEYS.ENTER,
+                  KEYS.BAIXO, KEYS.PAGEDOWN, KEYS.BAIXO, KEYS.BAIXO, KEYS.ENTER, KEYS.CIMA,
+                  KEYS.ESQUERDA, KEYS.DIREITA, b"\x00s", b"\x00t", b"i", KEYS.PAGEUP, KEYS.ESC)
+        self.assertEqual(4, self.ui.dvcs.sintClek.call_count)
+        self.assertEqual(4, self.ui.dvcs.sintBip.call_count)
+        self.assertEqual(["Página", "Final", "Final", "endereco", "Página"], self.said())
+        self.assertEqual([call("Final"), call("endereco")], self.ui.speak_native.call_args_list)
+        self.ui.spell.assert_has_calls([call("Final"), call("endereco")])
+        self.assertEqual(["browse_or_add", "browse_catalog"], self.notices())
+
+    def test_g_search_and_next_use_exact_positions(self):
+        self.store.add(self.default, "endereco", "Outra página")
+        self.keys(b"f", b"g", b"g", b"g", b"g", KEYS.F5, KEYS.CONTROL_F5, KEYS.CONTROL_F5, KEYS.ESC,
+                  inputs=["", "abc", "3", "1", "PÁGINA"])
+        self.assertEqual(["Digite o número da página selecionada."] * 2 + ["Página inexistente",
+            "Digite o número da página selecionada.", "Página inexistente", "Digite o número da página selecionada.",
+            "Página", "Página", "Outra página"], self.said())
+        self.assertEqual(["browse_or_add", "browse_catalog", "cancel", "find_prompt", "find_missing"], self.notices())
+        self.assertEqual("página", self.menu.search_term)
+        self.menu.search_term = "outra"
+        self.keys(b"f", KEYS.CONTROL_F5, KEYS.F5, KEYS.ESC, inputs=[""])
+        self.assertEqual("Outra página", self.said()[-1])
+        self.assertEqual("", self.menu.search_term)
+
+    def test_choice_by_arrow_and_local_path(self):
+        self.ui.popup.side_effect = [0, 1, None]
+        self.keys(KEYS.F8, KEYS.CONTROL_F8, b"\xde", KEYS.CIMA, KEYS.BAIXO, b"a", KEYS.BAIXO, KEYS.ESC)
+        self.ui.dvcs.falaHora.assert_called_once()
+        self.assertEqual(1, len(self.store.entries(self.default)))
+        self.keys(KEYS.BAIXO)
+        self.store.add(self.default, str(self.original), "Local")
+        self.keys(b"f", KEYS.PAGEDOWN, KEYS.ENTER).assert_called_once_with(self.original.as_uri())
+
+    def test_editor_streams_unicode_waits_and_rejects_partial_changes(self):
+        self.store.add(self.default, "https://example.test", "Letras 日本")
+        with patch("favoritos.subprocess.Popen") as launch:
+            process = launch.return_value.__enter__.return_value
+            process.poll.side_effect = [None, None, 0]
+            process.wait.side_effect = [subprocess.TimeoutExpired("editor", .05), 0]
+            self.menu.edit_catalog(self.default)
+            self.assertEqual(2, process.wait.call_count)
+            self.assertIn("日本", Path(launch.call_args.args[0][1]).read_text(encoding="utf-8-sig"))
+        self.menu.edit_process = lambda args: Path(args[1]).write_text("https://a.test=Água\ninválida\n", encoding="utf8")
+        self.menu.edit_catalog(self.default)
+        self.assertEqual(["Página", "Letras 日本"], [e[2] for e in self.store.entries(self.default)])
+        self.assertEqual("write_error", self.notices()[-1])
+        self.keys(b"f", KEYS.BAIXO, b"a", KEYS.ESC)
+        self.assertEqual("ok", self.notices()[-1])
+        self.assertEqual(2, len(self.store.entries(self.default)))
 
     def test_catalog_edit_preserves_title_equals_and_handles_concurrent_change(self):
         self.store.add(self.default, "https://exemplo.test/?x=um&y=dois", "Um = dois")
@@ -2070,25 +2717,22 @@ class BookmarkTests(unittest.TestCase):
         self.assertEqual("write_error", self.presentation.notice.call_args.args[0])
 
     def test_catalog_external_and_invalid_or_cancelled_catalog_draft(self):
-        self.menu.external = Mock()
-        self.ui.choose.side_effect = [2, ("external", 1), None, None]
-        self.menu.open(None, Mock())
-        self.menu.external.assert_called_once_with("https://exemplo.test/?a=um&b=dois")
+        self.menu.browser.external = Mock()
+        self.keys(b"f", KEYS.BAIXO, b"\n", KEYS.ESC)
+        self.menu.browser.external.assert_called_once_with("https://exemplo.test/?a=um&b=dois")
+        self.assertEqual(["Página", "Página"], self.said())
         self.ui.dvcs.sintAmbiente.return_value = ""
         self.menu.edit_process = Mock(side_effect=OSError("editor indisponível"))
         self.menu.edit_catalog(self.default)
         self.assertEqual("editor_error", self.presentation.notice.call_args.args[0])
         self.menu.edit_process = Mock()
-        self.ui.confirm.side_effect = [False, True]
         self.menu.edit_catalog(self.default)
-        self.menu.edit_catalog(self.default)
-        self.ui.confirm.side_effect = None
-        self.ui.confirm.return_value = True
+        self.ui.confirm.assert_not_called()
         self.menu.edit_process = lambda arguments: Path(arguments[1]).write_text("linha inválida", encoding="utf-8")
         self.menu.edit_catalog(self.default)
         self.assertEqual("write_error", self.presentation.notice.call_args.args[0])
         self.menu.edit_process = lambda arguments: Path(arguments[1]).write_text("", encoding="utf-8")
-        self.ui.confirm.side_effect = [True, False, True, True]
+        self.ui.confirm.side_effect = [False, True]
         self.menu.edit_catalog(self.default)
         self.assertEqual(1, len(self.store.entries(self.default)))
         self.menu.edit_catalog(self.default)
@@ -2183,6 +2827,9 @@ class WebFileTests(unittest.TestCase):
         first = {"id": guid, "name": "../relatório.txt", "mime": " Text/Plain; charset=UTF-8"}
         self.assertTrue(inbox.collect([dict(first, state="started")]))
         self.assertTrue(inbox.ready.empty())
+        inbox.collect([dict(first, state="progress", received=150, total=None),
+                       dict(first, state="progress", id="outro", received=1, total=2)])
+        self.assertEqual("150 bytes", inbox.current.report())
         self.assertFalse(inbox.collect([dict(first, state="completed"),
                                         dict(first, state="interrupted", name=None, mime=None)]))
         self.assertEqual(WebFile("relatório.txt", "text/plain", self.root / guid, True), inbox.ready.get_nowait())
@@ -2471,6 +3118,22 @@ class ResourceTests(unittest.TestCase):
         ui.write.assert_called_with("Selecione um elo HTTP, HTTPS, MMS ou RTSP para abrir fora do Webvox.")
         self.assertEqual(2, launch.call_count)
 
+    def test_open_field_target_requires_confirmation_and_rejects_programs(self):
+        ui, view, launch = Mock(), Mock(), Mock()
+        resources = ResourceActions(ui, view, Mock(), launch)
+        with tempfile.TemporaryDirectory() as folder:
+            document = Path(folder) / "arquivo.txt"
+            document.write_text("Exemplo", encoding="utf8")
+            ui.confirm.return_value = False
+            resources.open_field_target(str(document))
+            ui.confirm.return_value = True
+            resources.open_field_target(str(document.with_suffix(".exe")))
+            launch.assert_not_called()
+            resources.open_field_target(str(document))
+            launch.assert_called_once_with(str(document))
+        resources.open_field_target("https://example.test/")
+        launch.assert_called_with("https://example.test/")
+
     def test_address_help_preserves_its_original_sound_events(self):
         ui, player, trace = Mock(), Mock(), Mock()
         view = Presentation(ui, player, trace)
@@ -2509,6 +3172,10 @@ class FtpTests(unittest.TestCase):
         with ftp_server() as endpoint:
             self.downloads.open(endpoint + "/teste.bin")
             self.assertEqual(FILE, self.destination.read_bytes())
+            self.ui.dvcs.sintClek.assert_called_once_with()
+            self.ui.write.assert_any_call("127.0.0.1/teste.bin", speak=False)
+            self.assertEqual(["ftp_start", "ftp_destination", "ok"],
+                             [c.args[0] for c in self.presentation.notice.call_args_list])
             self.presentation.notice.assert_called_with("ok", "Transferência concluída.")
             self.ui.confirm.return_value = True
             self.downloads.open(endpoint + "/acervo/")
@@ -2560,6 +3227,17 @@ class FtpTests(unittest.TestCase):
         self.downloads.open("ftp://host/a")
         self.presentation.notice.assert_called_with("write_error", "Não foi possível gravar a transferência.")
 
+    def test_transfer_clicks_toggle_locally_without_announcing_instructions(self):
+        self.ui.audio.loading_click = False
+        self.ui.key.side_effect = [None, b" ", b" ", None, b" ", None]
+        progress = TransferProgress(self.ui)
+        with patch("transferencias.monotonic", side_effect=[0, 1, 2, 3, 4, 5]):
+            for _ in range(5):
+                progress(1024)
+            TransferProgress(self.ui)(1024)
+        self.assertEqual(2, self.ui.dvcs.sintClek.call_count)
+        self.ui.write.assert_not_called()
+
     def test_progress_keeps_user_informed_and_client_separates_disk_errors(self):
         progress = TransferProgress(self.ui)
         self.ui.key.side_effect = [None, b" ", b"p", b"\xde", b" ", b"\x1b"]
@@ -2570,7 +3248,8 @@ class FtpTests(unittest.TestCase):
                 progress(0)
         self.assertEqual(33, progress.total)
         self.ui.write.assert_called_once_with("21 bytes recebidos.")
-        self.ui.dvcs.sintBip.assert_called_once()
+        self.ui.dvcs.sintClek.assert_called_once_with()
+        self.ui.dvcs.sintBip.assert_not_called()
         failed = Mock()
         failed.write.side_effect = OSError("disco cheio")
         with ftp_server() as endpoint, self.assertRaises(TransferWriteError):
@@ -3037,6 +3716,7 @@ class StartupAndRecoveryTests(unittest.TestCase):
         ui.write.assert_called_with("Navegador: diálogo fechado")
         window.attempt(Mock(side_effect=BrowserError("rede indisponível")))
         ui.write.assert_called_with("Navegador: rede indisponível")
+        self.assertIsNone(ui.pending_key)
 
     def test_window_answers_authentication_and_cancels_without_speaking_credentials(self):
         ui, commands, presentation, session = Mock(), Mock(), Mock(), Mock()
@@ -3166,6 +3846,11 @@ class StartupAndRecoveryTests(unittest.TestCase):
                 ChromeResponses("ws://localhost:55555/session/id")
             socket.close.assert_called_once_with(timeout=0)
 
+    def test_chrome_download_cancellation_targets_the_active_file(self):
+        browser = Mock()
+        Browser.cancel_download(browser, "id")
+        browser.cdp.assert_called_once_with("Browser.cancelDownload", guid="id")
+
     def test_stop_loading_uses_the_local_chrome_target_and_requires_acknowledgment(self):
         with patch("respostas_chrome.create_connection") as connect:
             socket = connect.return_value
@@ -3178,6 +3863,20 @@ class StartupAndRecoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(BrowserError, "não confirmou"):
                 stop_chrome_loading("example.test:50901", "tab")
             self.assertEqual(2, connect.call_count)
+
+    def test_menu_return_waits_for_feedback_and_never_speaks_the_program_name(self):
+        ui, commands, presentation, session = Mock(dvcs=KEYS), Mock(), Mock(), Mock()
+        session.navigation = None
+        session.cursor.page = None
+        commands.reading = False
+        commands.dispatch.side_effect = [None, "quit"]
+        ui.key.side_effect = [b"t", None, None, b"q"]
+        ui.speaking.side_effect = [True, False]
+        window = ReadingWindow(ui, commands, presentation, session)
+        window.run(None)
+        self.assertEqual(2, commands.menu.call_count)
+        self.assertEqual(2, ui.speaking.call_count)
+        ui.write_page.assert_not_called()
 
     def test_window_continuous_reading_can_pause(self):
         ui, commands, presentation, session = Mock(dvcs=KEYS), Mock(), Mock(), Mock()
@@ -3335,7 +4034,7 @@ class StartupAndRecoveryTests(unittest.TestCase):
         ui.write.assert_any_call("ChromeDriver ausente")
         ui.key.assert_called_once()
 
-    def test_startup_opens_google_session_in_the_existing_reading_window(self):
+    def test_startup_waits_for_t_unless_home_configured(self):
         dvcs = SimpleNamespace(**(vars(KEYS) | {"sintAmbiente": lambda *_: ""}))
         ui = Mock(audio=AudioSettings(), dvcs=dvcs)
         browser = Mock(capabilities={"browserName": "webview2", "browserVersion": "158"})
@@ -3353,7 +4052,11 @@ class StartupAndRecoveryTests(unittest.TestCase):
                                                  data / "perfil-google-webview2", downloads=inbox,
                                                  interactive_authentication=True, accept_language=DEFAULT_HTTP_LANGUAGE)
                 chrome.assert_not_called()
-                window.return_value.run.assert_called_once_with("https://www.google.com/")
+                window.return_value.run.assert_called_once_with("")
+                dvcs.sintAmbiente = lambda _, key: {"PAGINAINICIAL": "https://site.test/", "MARGEADOR": "200"}.get(key, "")
+                self.assertEqual(0, app.main())
+                window.return_value.run.assert_called_with("https://site.test/")
+                self.assertEqual(window.call_args.args[1].cursor.margin, 200)
 
     def test_startup_prepares_the_dedicated_profile_without_opening_dvcs(self):
         data = Path("dados de teste")

@@ -87,7 +87,9 @@ def main():
                 tags_by_path[path].append(f"{profile}: {tag}")
     implemented = defaultdict(list)
     for event, filename in NOTICE.items():
-        implemented[filename].append(event)
+        if event not in {"edit", "textarea", "textarea_edit", "password", "file", "keep_checkmark",
+                         "select_radio", "checkbox", "on", "off"}:
+            implemented[filename].append(event)
     for field, filename in CONFIG_RECORDINGS.items():
         implemented[filename].append(f"configuração de {field}")
     for number in range(1, 6):
@@ -103,7 +105,7 @@ def main():
                          "wav_identicos", "reproducao_moderna", "situacao"))
         for path in library.files:
             tag_events = tags_by_path[path]
-            is_message = path.parent.name.lower() == "webvox"
+            is_message = path.parent.name.lower() in {"webvox", "controles"}
             code = path.stem.upper() if is_message else ""
             runtime = implemented[code] or tag_events
             references = active[code] or original_tags[path]

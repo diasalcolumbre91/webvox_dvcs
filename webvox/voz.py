@@ -52,6 +52,8 @@ class AudioSettings:
     tags: str = ""
     normal_tags: str = ""
     detailed_tags: str = ""
+    letters: str = ""
+    echo_option: bool = True
 
     @classmethod
     def from_dosvox(cls, read, speed):
@@ -66,6 +68,8 @@ class AudioSettings:
             punctuation=ini_enabled(web("FALANDOPONTUACAO")),
             compact=ini_enabled(read("SINTETIZADOR", f"CORTAFALA{speed}")),
             fast=ini_enabled(read("SINTETIZADOR", f"RAPIDINHO{speed}")),
+            letters=read("TRADUTOR", "DIRLETRAS").strip(),
+            echo_option=ini_enabled(read("DOSVOX", "ECOAROPCAO"), default=True),
             notices=web("DIRWEBVOX"), tags=web("DIRSOMTAGS"),
             normal_tags=web("AMBWEBTAGS"), detailed_tags=web("AMBWEBTAGS2"),
         )

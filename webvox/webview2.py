@@ -10,7 +10,7 @@ from threading import RLock, Thread
 from time import monotonic, sleep
 from urllib.parse import urlsplit
 
-from driver import FORMATTED_INPUTS
+from driver import FORMATTED_INPUTS, WRITE_RICH_TEXT
 from transporte import BrowserError
 
 
@@ -139,6 +139,9 @@ class WebViewBrowser:
     def show_window(self):
         self.driver.request("show")
 
+    def cancel_download(self, guid):
+        self.driver.request("cancelDownload", downloadId=guid, timeout=2)
+
     def stop_loading(self):
         self.driver.request("stop", timeout=2)
 
@@ -152,14 +155,20 @@ class WebViewBrowser:
     def _frame_options(self):
         return {"frameId": self._frame_stack[-1][1]} if self._frame_stack else {}
 
-    def navigate(self, address):
+    def navigate(self, address, *, transfer=None):
         try:
             scheme = urlsplit(address).scheme
         except ValueError as error:
             raise BrowserError("O endereço informado é inválido.") from error
         if scheme not in {"http", "https", "file"}:
             raise BrowserError("Digite um endereço HTTP ou HTTPS, ou um endereço file://.")
-        state = self.driver.request("navigate", url=address)
+        if transfer is None:
+            state = self.driver.request("navigate", url=address)
+        else:
+            state = self.driver.request("transfer", url=address)
+            while state.get("pending"):
+                transfer.counts = (state["received"], state["total"])
+                state = self.driver.request("progress")
         self._check_navigation(state)
         if not state.get("download"):
             self._frame_stack.clear()
@@ -225,7 +234,7 @@ class WebViewBrowser:
             raise BrowserError("O elemento mudou. Localize o controle atualizado.", "stale element reference")
         return result.get("value")
 
-    def _wait_for_action(self, before):
+    def _wait_for_action(self, before, transfer=None):
         started = monotonic()
         canceled_at = None
         while True:
@@ -240,6 +249,8 @@ class WebViewBrowser:
             moved = any(state.get(key) != before.get(key) for key in
                         ("navigationId", "url", "topNavigationId", "topUrl"))
             if moved:
+                if transfer and (progress := state.get("progress")):
+                    transfer.counts = (progress["received"], progress["total"])
                 # O WebView2 pode cancelar a navegação antes de sinalizar que a resposta virou um anexo.
                 if (self.downloads is not None and not state.get("status") and
                         state.get("error") in {"OperationCanceled", "ConnectionAborted"}):
@@ -257,7 +268,7 @@ class WebViewBrowser:
                 raise BrowserError("O WebView2 ainda não concluiu a abertura da página.", "timeout")
             sleep(0.025)
 
-    def activate_link(self, item):
+    def activate_link(self, item, *, transfer=None):
         before = self.driver.request("state", **self._frame_options())
         try:
             self.click(item)
@@ -270,7 +281,7 @@ class WebViewBrowser:
             if page["document"] != item["document"] or len(matches) != 1 or matches[0].get("disabled"):
                 raise
             self.click(matches[0])
-        self._wait_for_action(before)
+        self._wait_for_action(before, transfer)
         return False
 
     def click(self, item):
@@ -287,19 +298,19 @@ class WebViewBrowser:
     def edit(self, item, value):
         if item.get("inputType") == "file":
             return self._select_file(item, value)
+        if item.get("inputType") == "contenteditable":
+            if not self._operate(item, "const [value] = params;" + WRITE_RICH_TEXT, value):
+                raise BrowserError("O navegador não conseguiu atualizar a área de edição.")
+            return
         updated = self._operate(
             item,
             """
             const [value, exact] = params;
-            if (node.isContentEditable) {
-                node.textContent = value;
-            } else {
-                const previous = node.value;
-                node.value = value;
-                if (exact && node.value !== value) {
-                    node.value = previous;
-                    return false;
-                }
+            const previous = node.value;
+            node.value = value;
+            if (exact && node.value !== value) {
+                node.value = previous;
+                return false;
             }
             for (const type of ['input', 'change']) node.dispatchEvent(new Event(type, {bubbles: true}));
             return true;

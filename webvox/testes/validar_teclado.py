@@ -48,6 +48,22 @@ class Trace:
         return wait_for(next_match, timeout=timeout)
 
 
+def expect_field_line(trace, text=""):
+    """Confere a resposta à tecla antes de continuar a edição na janela real."""
+    start = trace.cursor
+    if text:
+        trace.expect(type="message", text=text, speak=True)
+    else:
+        for _ in range(2):
+            trace.expect(type="audio_started", event="empty_line", backend="DVCS")
+            trace.expect(type="audio", event="empty_line", backend="DVCS")
+    events = trace.events()[start:trace.cursor]
+    spoken = [e["text"] for e in events if e["type"] == "message" and e["speak"]]
+    assert spoken == ([text] if text else []), spoken
+    clicks = [e for e in events if e["type"] == "audio" and e.get("event") == "empty_line"]
+    assert len(clicks) == (0 if text else 2), clicks
+
+
 def check_spoken_repetition(hwnd, trace, item):
     sent = press(hwnd, 0x25)
     trace.expect(type="reading", item=item["item"], text=item["text"])
@@ -166,16 +182,67 @@ def exercise_mail_conversion(hwnd, trace, deliveries, *, exclusions_available):
     assert ("Segundo parágrafo de leitura." not in body) == exclusions_available
 
 
+def exercise_catalog(hwnd, trace):
+    start = trace.cursor
+    type_text(hwnd, "\x13")
+    trace.expect(type="audio", event="choose_catalog", file="som/Webvox/WBESCCAT.wav")
+    type_text(hwnd, "\r")
+    trace.expect(type="audio", event="catalog_no_selection", file="som/Webvox/WBSEMCAT.wav")
+    trace.expect(type="audio", event="catalog_continue")
+    press(hwnd, 0x26)
+    trace.expect(type="audio", event="catalog_first", file="som/Webvox/WBCATPRM.wav")
+    press(hwnd, 0x70)
+    trace.expect(type="audio", event="catalog_help", file="som/Webvox/WBOPCAT0.wav")
+    trace.expect(type="audio", event="catalog_help_arrows", file="som/Webvox/WBOPCAT9.wav")
+    type_text(hwnd, "c")
+    trace.expect(type="audio", event="catalog_name")
+    type_text(hwnd, "Ensaios\r")
+    trace.expect(type="message", text="Ensaios", speak=True)
+    trace.expect(type="audio", event="catalog_created", file="som/Webvox/WBCATCRI.wav")
+    trace.expect(type="audio", event="catalog_continue")
+    press(hwnd, 0x28)
+    trace.expect(type="message", text="Ensaios", speak=True)
+    type_text(hwnd, "\r")
+    trace.expect(type="audio", event="browse_or_add")
+    type_text(hwnd, "a")
+    trace.expect(type="audio", event="bookmark_comment", file="som/Webvox/Wbcombmk.wav")
+    type_text(hwnd, "Minha pagina\r")
+    trace.expect(type="audio", event="catalog_continue")
+    type_text(hwnd, "\r")
+    trace.expect(type="audio", event="browse_or_add")
+    type_text(hwnd, "f")
+    trace.expect(type="audio", event="browse_catalog")
+    press(hwnd, 0x28)
+    trace.expect(type="message", text="Minha pagina", speak=True)
+    events = trace.events()[start:trace.cursor]
+    assert [e["text"] for e in events if e["type"] == "message" and e["speak"]] == [
+        "Ensaios", "Ensaios", "Minha pagina"]
+    assert [e["event"] for e in events if e["type"] == "audio" and e["event"].startswith("catalog_help")] == [
+        "catalog_help", "catalog_help_delete", "catalog_help_create", "catalog_help_edit", "catalog_help_count",
+        "catalog_help_open", "catalog_help_arrows"]
+    type_text(hwnd, "\r")
+    trace.expect(type="reading", text="Página estática de teste")
+    type_text(hwnd, "\x1b")
+    trace.expect(type="audio", event="catalog_continue")
+    press(hwnd, 0x28)
+    trace.expect(type="message", text="Páginas selecionadas", speak=True)
+    type_text(hwnd, "\x1b")
+    trace.expect(type="message", text="Menu do Webvox.", speak=False)
+
+
 def exercise(hwnd, trace, static_page, data, ftp_address, deliveries):
     speech = trace.expect(type="speech")
     if speech["configured"] and speech["api"] == 3:
         assert speech["active"], "A voz Liane está configurada no Dosvox e precisa iniciar no DVCS."
     trace.expect(type="audio", event="menu_choice", file="som/Webvox/Wbqualop.wav")
-    trace.expect(type="message", text="Menu do Webvox. T abre página, L retoma leitura, F1 ajuda, Q sai.")
+    trace.expect(type="message", text="Menu do Webvox.", speak=False)
+    press(hwnd, 0x70)
+    trace.expect(type="audio", event="WBAJU01")
+    trace.expect(type="audio", event="WBAJU02")
     type_text(hwnd, "r")
     trace.expect(type="audio", event="no_reload_page", file="som/Webvox/Wbsempag.wav")
     trace.expect(type="message", text="Use T para abrir uma página.", speak=True)
-    type_text(hwnd, "c")
+    press(hwnd, 0x73)
     trace.expect(type="audio", event="settings_open", file="som/Webvox/WBSETCNF.wav")
     trace.expect(type="message", text="Configuração do Webvox. Use as setas. Escape conclui a edição.")
     # O DVCS monta os campos do formulário depois do aviso de abertura.
@@ -208,8 +275,9 @@ def exercise(hwnd, trace, static_page, data, ftp_address, deliveries):
     press(hwnd, 0x27)
     link = trace.expect(type="reading", text="Abrir formulário dinâmico")
     cue = trace.expect(type="audio_started", event="tag:normal:A HREF", file="som/Somtags/Tchi.wav", link_beep=True)
+    finished = trace.expect(type="cue_finished", sequence=cue["sequence"])
     label = trace.expect(type="message", text="Abrir formulário dinâmico", speak=True)
-    assert 0.046 <= label["time"] - cue["time"] < 0.18
+    assert cue["time"] < finished["time"] <= label["time"]
     check_spoken_repetition(hwnd, trace, link)
     press(hwnd, 0x28)
     trace.expect(type="reading", text="Último parágrafo estático.")
@@ -227,17 +295,31 @@ def exercise(hwnd, trace, static_page, data, ftp_address, deliveries):
     trace.expect(type="reading", text="Formulário dinâmico de teste")
     type_text(hwnd, "f")
     trace.expect(type="reading", kind="form", text="Cadastro")
+    trace.expect(type="audio", event="tag:normal:FORM", file="som/Somtags/Blimblom.wav")
     trace.expect(type="message", text="Cadastro")
     type_text(hwnd, "e")
     trace.expect(type="reading", kind="edit", text="Nome")
     trace.expect(type="audio_started", event="tag:normal:INPUT", file="som/Somtags/Digitar.wav")
-    trace.expect(type="message", text="Nome. Enter confirma e Escape cancela.")
-    type_text(hwnd, "Maria\r")
-    trace.expect(type="message", text="Campo atualizado.")
+    trace.expect(type="cue_finished", event="tag:normal:INPUT")
+    trace.expect(type="cue_finished", event="empty_field")
+    trace.expect(type="edit_start", multiline=False)
+    type_text(hwnd, "Maria")
+    for key, position in ((0x24, 0), (0x23, 5)):
+        press(hwnd, key)
+        trace.expect(type="edit_boundary", position=position, length=5)
+        trace.expect(type="cue_finished", event="edit_boundary")
+    type_text(hwnd, "\r")
+    trace.expect(type="field_updated")
+    trace.expect(type="reading", kind="text", text="Senha")
+    press(hwnd, 0x27)
+    trace.expect(type="reading", kind="edit", text="Senha")
+    trace.expect(type="edit_start", multiline=False)
+    type_text(hwnd, "\r")
+    trace.expect(type="reading", kind="text", text="Ativar aviso")
     type_text(hwnd, "b")
     trace.expect(type="reading", text="Enviar cadastro")
-    trace.expect(type="audio", event="tag:normal:FORM", file="som/Somtags/Blimblom.wav")
-    trace.expect(type="message", text="Botão Enviar cadastro.", speak=True)
+    trace.expect(type="audio", event="button")
+    trace.expect(type="message", text="Enviar cadastro", speak=True)
     type_text(hwnd, "\r")
     trace.expect(type="audio", event="form_submitting", file="som/Webvox/Wmsubmet.wav")
     trace.expect(type="reading", text="Enviar cadastro")
@@ -250,11 +332,11 @@ def exercise(hwnd, trace, static_page, data, ftp_address, deliveries):
     trace.expect(type="reading", text="Cadastro de Maria confirmado pelo JavaScript.")
     type_text(hwnd, "b")
     trace.expect(type="reading", kind="button", text="Enviar cadastro")
-    trace.expect(type="message", text="Botão Enviar cadastro.")
+    trace.expect(type="message", text="Enviar cadastro")
     type_text(hwnd, "b")
     trace.expect(type="reading", kind="button", text="Limpar")
-    trace.expect(type="audio_started", event="button_beep", button_beep=True)
-    trace.expect(type="message", text="Botão Limpar.")
+    trace.expect(type="audio", event="button", file="som/Somtags/controles/button.wav")
+    trace.expect(type="message", text="Limpar")
     type_text(hwnd, "s")
     trace.expect(type="audio", event="form_reset", file="som/Webvox/Wbrestad.wav")
     trace.expect(type="reading", kind="form", text="Cadastro")
@@ -264,8 +346,8 @@ def exercise(hwnd, trace, static_page, data, ftp_address, deliveries):
     trace.expect(type="reading", kind="button", text="Limpar")
     type_text(hwnd, "b")
     trace.expect(type="reading", kind="button", text="Inserir texto antes do cadastro")
-    trace.expect(type="audio_started", event="button_beep", button_beep=True)
-    trace.expect(type="message", text="Botão Inserir texto antes do cadastro.")
+    trace.expect(type="audio", event="button", file="som/Somtags/controles/button.wav")
+    trace.expect(type="message", text="Inserir texto antes do cadastro")
     press(hwnd, 0x0D)
     trace.expect(type="reading", kind="button", text="Inserir texto antes do cadastro")
     go_to_page_start(hwnd)
@@ -314,10 +396,10 @@ def exercise(hwnd, trace, static_page, data, ftp_address, deliveries):
     trace.expect(type="message", text="Abrir formulário dinâmico")
     press(hwnd, 0x7B)
     trace.expect(type="message", text="Catálogo de sons originais. G vai direto ao número do som.")
-    trace.expect(type="message", text="1 de 243. Somtags/Blimblom.wav")
+    trace.expect(type="message", text="1 de 246. Somtags/Blimblom.wav")
     type_text(hwnd, "\r")
     trace.expect(type="audio", event="catalog", file="som/Somtags/Blimblom.wav")
-    trace.expect(type="message", text="1 de 243. Somtags/Blimblom.wav")
+    trace.expect(type="message", text="1 de 246. Somtags/Blimblom.wav")
     type_text(hwnd, "\x1b")
     press(hwnd, 0x27)
     trace.expect(type="message", text="Quadro. Quadro da página estática")
@@ -330,45 +412,11 @@ def exercise(hwnd, trace, static_page, data, ftp_address, deliveries):
     type_text(hwnd, "v")
     trace.expect(type="message", text="Quadro. Quadro da página estática")
     type_text(hwnd, "\x1b")
-    trace.expect(type="message", text="Menu do Webvox. T abre página, L retoma leitura, F1 ajuda, Q sai.")
+    trace.expect(type="message", text="Menu do Webvox.", speak=False)
     exercise_mail_conversion(hwnd, trace, deliveries, exclusions_available=True)
     (data / "webitens.ini").rename(data / "webitens.ini.ensaio")
     exercise_mail_conversion(hwnd, trace, deliveries, exclusions_available=False)
-    type_text(hwnd, "s")
-    trace.expect(type="message", text="1 de 3. Criar catálogo")
-    type_text(hwnd, "e")
-    trace.expect(type="audio", event="catalog_no_selection", file="som/Webvox/WBSEMCAT.wav")
-    trace.expect(type="message", text="1 de 3. Criar catálogo")
-    press(hwnd, 0x26)
-    trace.expect(type="audio", event="catalog_first", file="som/Webvox/WBCATPRM.wav")
-    trace.expect(type="message", text="1 de 3. Criar catálogo")
-    press(hwnd, 0x70)
-    trace.expect(type="audio", event="catalog_help", file="som/Webvox/WBOPCAT0.wav")
-    trace.expect(type="audio", event="catalog_help_arrows", file="som/Webvox/WBOPCAT9.wav")
-    trace.expect(type="message", text="1 de 3. Criar catálogo")
-    type_text(hwnd, "\r")
-    trace.expect(type="message", text="Nome do novo catálogo.")
-    type_text(hwnd, "Ensaios\r")
-    trace.expect(type="audio", event="catalog_created", file="som/Webvox/WBCATCRI.wav")
-    trace.expect(type="message", text="1 de 4. Criar catálogo")
-    press(hwnd, 0x28)
-    trace.expect(type="message", text="2 de 4. Importar páginas de um arquivo do Webvox 6.4")
-    press(hwnd, 0x28)
-    trace.expect(type="message", text="3 de 4. Ensaios")
-    type_text(hwnd, "\r")
-    trace.expect(type="message", text="1 de 1. Adicionar página")
-    type_text(hwnd, "\r")
-    trace.expect(type="audio", event="bookmark_comment", file="som/Webvox/Wbcombmk.wav")
-    trace.expect(type="message", text="Digite um comentário para a página.")
-    type_text(hwnd, "\r")
-    trace.expect(type="message", text="Página adicionada.")
-    trace.expect(type="message", text="1 de 2. Adicionar página")
-    press(hwnd, 0x28)
-    trace.expect(type="message", text="2 de 2. Página estática de teste")
-    type_text(hwnd, "\r")
-    trace.expect(type="reading", text="Página estática de teste")
-    type_text(hwnd, "\x1b")
-    trace.expect(type="message", text="Menu do Webvox. T abre página, L retoma leitura, F1 ajuda, Q sai.")
+    exercise_catalog(hwnd, trace)
     blocked = data / "inicio.txt"
     blocked.mkdir()
     type_text(hwnd, "g")
@@ -401,6 +449,12 @@ def exercise(hwnd, trace, static_page, data, ftp_address, deliveries):
     trace.expect(type="audio", event="ftp_start", file="som/Webvox/Wbminftp.wav")
     trace.expect(type="message", text="Informe o destino da transferência.")
     type_text(hwnd, "\r")
+    trace.expect(type="edit_end", key="0d")
+    start = trace.cursor
+    trace.expect(type="audio", event="loading_click", backend="DVCS")
+    feedback = trace.events()[start:trace.cursor]
+    assert not any(e["type"] == "message" and e["speak"] for e in feedback), feedback
+    assert [e["event"] for e in feedback if e["type"] == "audio_started"] == ["loading_click"], feedback
     trace.expect(type="message", text="Transferência concluída.")
     assert (data / "teste.bin").read_bytes() == FILE
     type_text(hwnd, "l")

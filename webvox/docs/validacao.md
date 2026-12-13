@@ -4,7 +4,71 @@ Ambiente do ensaio. Windows 11 Pro, AMD Ryzen 9 7900X com 12 núcleos e 24 threa
 
 O manifesto do pacote opcional usa `158.0.8127.107`, publicado no canal estável do Chrome for Testing na consulta de 7 de dezembro de 2026. [Versões estáveis do Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json)
 
-## Cobertura aferida
+## Carregamento por T e edição de mensagens
+
+Execute separadamente na pasta `webvox` com o portátil instalado em `dist/Webvox`. Cada comando usa a janela do DVCS com WebView2 e Chrome em sequência.
+
+```powershell
+python -X utf8 testes/validar_carga_e_editor.py carga
+python -X utf8 testes/validar_carga_e_editor.py arquivo
+python -X utf8 testes/validar_atalhos_edicao.py
+python -X utf8 testes/validar_executavel.py --areas-de-texto
+python -X utf8 testes/validar_carga_e_editor.py editor
+python -X utf8 testes/validar_carga_e_editor.py gemini
+```
+
+O ensaio de página verifica 0% antes dos cabeçalhos e pausa a resposta local em 8.192 e 16.384 de 32.768 bytes. Verifica os anúncios de 25% e 50%, inclusive por Backspace, o clique aceito pelo WinMM, o silêncio após Espaço, a retomada, o cancelamento e a resposta sem tamanho total.
+
+O ensaio de arquivo desativa o clique antes de receber o cabeçalho de anexo. Confere que o silêncio permanece, consulta 25% com Backspace e 50% com X, reativa o clique e aguarda a oferta de gravação. Outro download é interrompido com Escape e S. O ensaio `--anexos-webview2` recebe o anexo por elo, anuncia 50% com a seta, verifica os bytes salvos e a posição na leitura.
+
+O ensaio de atalhos percorre os perfis Normal e Detalhado nos dois motores. Verifica a entrada direta em um campo comum e em um bloco HTML com `aria-multiline="false"`. Confere o início e a conclusão de um e dois avisos de digitação no Normal, as mensagens do Detalhado e a espera por Enter no bloco de várias linhas. Envia teclas à janela do DVCS e injeta os códigos estendidos de Ctrl na fila da janela. Verifica a posição depois de F1, Ctrl+F1, Ctrl+K e saltos por palavra, a exclusão de palavra e a restauração por Ctrl+U. Remove a linha central com F7, cria outra, salva e reabre para conferir as três linhas. O ensaio registra eventos do áudio e do sintetizador. A audição humana e o teclado físico ficam fora da automação.
+
+O ensaio de editor abre uma página local com dois editores independentes, um auxiliar fora da tela e uma área de texto com uma linha visível. O último acessa bard.google.com com perfil temporário e verifica o editor público após o redirecionamento. Nos dois ensaios, o teclado insere quatro linhas com a terceira em branco, grava com Escape, reabre, percorre as linhas, altera a quarta e localiza o botão de envio sem acioná-lo. O teste externo depende da página que o serviço oferece sem login.
+
+Nos dois tipos de editor, os ensaios verificam a mensagem falada por inteiro e a conclusão das duas chamadas de `dvcs.sintClek()` em cada linha em branco. O roteiro do bloco HTML percorre a linha vazia nos dois sentidos e confirma que a quarta linha continua editável. O da área tradicional verifica ainda o bipe nos limites, o apagamento e a conservação dos espaços finais. Os testes unitários cobrem a linha só com espaços, o texto à direita do cursor após uma quebra e a prioridade da digitação entre os cliques.
+
+Na revisão de 12 de dezembro, os 209 testes unitários, 27 testes do adaptador WebView2, 27 testes com ChromeDriver e o percurso da janela DVCS passaram. A cobertura de linhas ficou em 5.866 de 5.994 no Python (97,86%), com 595 de 598 em `favoritos.py` (99,50%), 340 de 340 em `edicao.py` e mínimo de 90,82% por módulo, e em 336 de 337 em `pagina.js` (99,70%). A suíte do Chrome inclui blocos sem parágrafos iniciais, texto simples, linhas vazias no início, no meio e no fim, Unicode e limpeza do conteúdo.
+
+## Webselec e menu principal
+
+Execute estes ensaios em sequência, na pasta `webvox`. Os dois primeiros usam o portátil e o perfil de testes. O terceiro injeta a resposta `Não` somente na consulta a `[DOSVOX] ECOAROPCAO` do processo x86 de testes. O arquivo de configuração do usuário permanece intacto.
+
+```powershell
+python -X utf8 testes/validar_webselec.py
+python -X utf8 testes/validar_menu.py
+python -X utf8 testes/validar_menu.py "$HOME/scoop/apps/webvox-python-x86/current/python.exe" --sem-eco
+& "$HOME/scoop/apps/webvox-python-x86/current/python.exe" -X utf8 testes/testar_catalogo_grande.py
+```
+
+O percurso do Webselec abre 120.001 páginas selecionadas em uma base descartável. Compara a sequência de mensagens faladas e de WAV com a esperada no Chrome e no WebView2. Verifica os limites dos blocos, o salto por número, a busca, a desistência e confirmação da exclusão, a consulta pelo campo de endereço e a inclusão da página carregada. A última página é um arquivo local com parâmetros, preservados pelo conector WebView2. O roteiro de `validar_teclado.py` cria um catálogo, confere a ajuda e os avisos de limite, abre a página e volta ao índice na mesma posição. Os testes de menu conferem o eco, a interrupção por Escape e a digitação imediata de um endereço.
+
+Na medição x86 de 12 de dezembro, a importação levou 393,5 ms, a reabertura 1,6 ms e a busca até o fim 68,3 ms. O pico das alocações Python na consulta medida foi de 35.284 bytes. Outro teste exporta 120.001 páginas para edição e incorpora a página acrescentada, impedindo leitura integral do arquivo ou materialização da lista no Webvox. O editor externo recebe o arquivo completo. O custo dentro desse programa depende do editor configurado.
+
+## Revisão do teclado e dos sinais de navegação
+
+Em 11 de dezembro, o teste do catálogo percorreu 120.001 páginas com paginação de 128 registros. A primeira importação no Python x86 levou cerca de 404 ms e a reabertura, 1,18 ms. No ensaio de abertura e salto ao fim, o pico de alocações do Python caiu de 19.140.011 para 17.602 bytes. A busca até o fim e a primeira importação ainda são síncronas. O editor externo abre o arquivo completo.
+
+O ensaio com SAPI 5 e DVCS compara a aceitação do sinal pelo WinMM, a devolução do buffer PCM e a solicitação da fala. Confere a atividade do sintetizador para formulário, elo, botão, caixa marcada e caixa desmarcada nos perfis Normal e Detalhado. A medição termina na interface do Windows. A tabela de WAV preserva os tempos de reprodução dos 243 originais e acrescenta as três medições dos sinais de controle. Os 246 arquivos foram decodificados pelo FFmpeg e comparados por SHA-256 com as respectivas origens.
+
+O teste de campos verifica uma reprodução de Digitar.wav por seleção, os dois cliques no campo vazio e a conclusão dos sinais antes da fala. Confere os bipes com zero, um e 303 caracteres, a volta a zero depois de apagar, a digitação durante um bipe e o valor recuperado ao voltar ao campo. Mede separadamente o tempo antes do som, o tempo após o som e o total até a abertura do editor.
+
+O teste de menu envia T e Escape com um intervalo de aproximadamente 24 ms em cinco ciclos e mede a exibição do campo e o encerramento do editor nativo. Também aguarda o pedido de endereço completo e verifica um caminho digitado durante o aviso. O teste exige a conclusão de WBDESIST ao desistir de T e de WBQUALOP ao voltar ao menu, sem fala sintetizada entre as gravações. Também verifica WBQUALOP ao fechar a lista de opções, cancelar a confirmação de saída e voltar da leitura, sem enviar outra tecla.
+
+Os testes de campos enviam Ctrl+S e Ctrl+D no meio de uma linha, verificam o conteúdo restante na página, apagam com Ctrl+Y e confirmam o valor vazio. Em área de texto, o teste confere a passagem por Enter a uma linha existente, a limpeza de uma única linha, F7, a criação de uma linha final e os valores recebidos pelo formulário.
+
+Para repetir os ensaios a partir de `webvox`, execute cada linha após a anterior terminar. O argumento `--google` consulta a página pública e sai do campo sem enviar a pesquisa. O teste de F4 guarda os ajustes em um arquivo temporário.
+
+```powershell
+$python32 = Join-Path (scoop prefix webvox-python-x86) python.exe
+python -X utf8 testes/validar_sequencia.py $python32
+python -X utf8 testes/validar_menu.py
+python -X utf8 testes/validar_campos.py
+python -X utf8 testes/validar_campos.py --google
+python -X utf8 testes/validar_executavel.py --areas-de-texto
+python -X utf8 testes/validar_margeador_dvcs.py $python32
+```
+
+## Cobertura da rodada anterior
 
 | Código de produção | Linhas | Desvios |
 | --- | --- | --- |
@@ -108,7 +172,7 @@ O ensaio `--bipe-de-elos` verifica o bipe e a ordem da fala no Normal para um el
 
 O ensaio `--atalhos-de-elo` envia os códigos estendidos à janela DVCS. Alt + A e Alt + X localizam o primeiro elo disponível, tocam os cliques de confirmação e deixam a abertura para Enter. Após voltar, o teste recria dois botões sem identificador próprio em ordem inversa e confirma que a seleção continua no mesmo botão. O teste roda com os dois motores.
 
-O ensaio `--perfis-de-leitura` soletra o elo com Home e confere F1, Ctrl+F1, soletração, Home, End e os bipes de limite no endereço aberto com F3. Também abre o bloco nativo com F9 e confere o próximo item após Escape. Em Normal, Detalhado e Resumido, verifica que Esquerda repete a linha na mesma posição sem iniciar avisos sonoros. A suíte da janela DVCS percorre itens dentro de Home, confere o rótulo e o bipe dos botões e aciona um formulário JavaScript por Enter e S. O ensaio `--marcas-de-formulario` confere as instruções das caixas e opções exclusivas e verifica no servidor os dados enviados com Enter nos dois motores.
+O ensaio `--perfis-de-leitura` soletra o elo com Home e confere F1, Ctrl+F1, soletração, Home, End e os bipes de limite no endereço aberto com F3. Também abre o bloco nativo com F9 e confere o próximo item após Escape. Em Normal, Detalhado e Resumido, verifica que Esquerda repete a linha na mesma posição sem iniciar avisos sonoros. A suíte da janela DVCS percorre itens dentro de Home, confere o rótulo e o som dos botões e aciona um formulário JavaScript por Enter e S. O ensaio `--marcas-de-formulario` confere os estados das caixas e opções exclusivas e verifica no servidor os dados enviados com Enter nos dois motores.
 
 O ensaio `--atalhos-web` verifica os saltos entre cabeçalhos na Wikipédia e entre botões no Google, incluindo o retorno com Shift. O ensaio `--controles-web` alterna as duas configurações de reprodução automática, reprodução e pausa, e o volume em um vídeo HTML público. Também encontra, marca e desmarca uma caixa em uma página pública e confere os avisos de áudio do Dosvox. Os ensaios do YouTube exercitam o controle do próximo vídeo quando o player o disponibiliza.
 
@@ -120,7 +184,7 @@ Nos registros de áudio, `queue_ms` mede do enfileiramento até a chamada ao Win
 
 O interpretador isolado registra o instante em que o WinMM aceita o aviso. A publicação posterior no arquivo de diagnóstico usa esse horário. Os ensaios comparam a aceitação pelo WinMM. O dispositivo de áudio acrescenta sua própria latência.
 
-No ChromeDriver, a janela DVCS e o decodificador do registro de desempenho têm GILs próprios. O decodificador devolve apenas as informações de tipo, nome e estado necessárias para receber arquivos. O ensaio do instalador percorre a interface e confere os bytes do anexo salvo. [Interpretadores isolados do Python](https://docs.python.org/3.15/library/concurrent.interpreters.html)
+No ChromeDriver, a janela DVCS e o decodificador do registro de desempenho têm GILs próprios. O decodificador devolve apenas as informações de tipo, nome, estado e progresso necessárias para receber arquivos. O ensaio do instalador percorre a interface e confere os bytes do anexo salvo. [Interpretadores isolados do Python](https://docs.python.org/3.15/library/concurrent.interpreters.html)
 
 O ensaio do UOL também mede a duração de PostMessageW para identificar atrasos no envio sintético. A sonda de diagnóstico x86 registra o retorno nativo da espera por mensagens e a retomada do Python. Os resultados da investigação estão em `pesquisa/uol-escalonamento.log`.
 
@@ -143,11 +207,11 @@ Durante sequências de setas nos perfis Normal e Resumido, a espera solicitada a
 - O DuckDuckGo HTML e o Startpage abriram o Projeto DOSVOX por Enter a partir dos resultados de uma pesquisa real. Bing, DuckDuckGo e Brave Search também devolveram resultados no ChromeDriver.
 - Proxy HTTP. Um Chrome real recebeu uma página de teste cujo endereço foi processado apenas pelo proxy local. A validação da configuração cobriu proxy desativado, porta inválida, IPv6, arquivos de exclusão em CP1252 e em UTF-8, além do caminho para o editor configurado no Dosvox.
 - Menu nativo. O ensaio abriu a lista principal com Baixo, percorreu os itens com Baixo e Cima, usou Esquerda e Direita sobre a seleção e acionou T com Enter. O lote do Buscador e a preservação da posição durante atualizações tiveram testes próprios.
-- Mini FTP e cartas. O DVCS recebeu um arquivo com bytes binários pela janela real. A listagem de diretório, a preservação do destino ao cancelar e o envio do anexo original foram conferidos em servidores locais. No menu E da janela real, duas cartas foram recebidas pelo SMTP local após confirmar o assunto e o remetente. A primeira omitiu só a linha do arquivo de exclusões. A segunda apresentou o WAV original de lista indisponível e manteve o texto. As variantes TLS e STARTTLS foram exercitadas com clientes simulados.
+- Mini FTP e cartas. O teste da janela DVCS recebe um arquivo binário e compara os bytes gravados. Entre a confirmação do destino e a chegada dos dados, verifica que o primeiro som é o clique nativo e que não há instruções faladas. A listagem de diretório, a preservação do destino ao cancelar e o envio do anexo original foram conferidos em servidores locais. No menu E da janela real, duas cartas foram recebidas pelo SMTP local após confirmar o assunto e o remetente. A primeira omitiu só a linha do arquivo de exclusões. A segunda apresentou o WAV original de lista indisponível e manteve o texto. As variantes TLS e STARTTLS foram exercitadas com clientes simulados.
 - ChromeDriver. Ordem estática, exclusão de conteúdo oculto, edição e limpeza de campo, valores de senha ausentes da leitura, envio de arquivo, checkbox, lista, submissão por JavaScript, aba nova, referência de elemento obsoleta, recuperação do cursor em âncoras e navegação em quadros aninhados e removidos dinamicamente.
 - Extração JavaScript. Rótulos HTML e ARIA, papéis ARIA, conteúdo condicional e Shadow DOM aberto, além de documento sem título.
 - Exportação. O ChromeDriver devolveu o corpo original de documentos externos e quadros incorporados depois de mudanças feitas por JavaScript. Os testes unitários verificaram a cópia do texto por uma interface de área de transferência simulada, a confirmação de substituição e o acréscimo a arquivos legados em CP1252.
-- Sons no fluxo. O registro liga `Plon.wav` ao negrito, `Tchi.wav` aos elos nos modos normal e detalhado, `Blimblom.wav` e `Wbinifrm.wav` ao início do formulário, `Digitar.wav` ao campo, `Wbinsubm.wav` à confirmação de envio, `Wbqualtx.wav` ao pedido do texto de busca, `WBCATCRI.wav` à criação do catálogo e `Wbcombmk.wav` ao pedido do comentário sobre a página selecionada. O catálogo de sons tocou a primeira gravação em resposta a Enter.
+- Sons no fluxo. O registro liga `Plon.wav` ao negrito, `Tchi.wav` aos elos nos modos normal e detalhado, `Blimblom.wav` ao início do formulário, `Digitar.wav` ao campo, `Wmsubmet.wav` à confirmação de envio, `Wbqualtx.wav` ao pedido do texto de busca, `WBCATCRI.wav` à criação do catálogo e `Wbcombmk.wav` ao pedido do comentário sobre a página selecionada. O catálogo de sons tocou a primeira gravação em resposta a Enter.
 - Inventário. Os **243 WAV** têm SHA-256 idêntico ao ZIP original. Todos passaram na decodificação pelo FFmpeg e todos foram reproduzidos via WinMM. [Resultado individual](teste-sons.csv)
 
 O parâmetro opcional `-Registro` grava eventos e textos de leitura em JSONL para diagnosticar a ordem. O horário registra quando o evento ocorre. Uma fila entrega os eventos à rotina que escreve o arquivo, fora do ciclo de teclado. Os avisos que precedem uma operação de espera do DVCS são publicados antes de a janela esperar a resposta. As entradas digitadas no prompt de senha ficam fora desses registros.

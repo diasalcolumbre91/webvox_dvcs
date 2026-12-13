@@ -1,7 +1,7 @@
 """Gravação do conteúdo lido, da fonte do Chrome e da área de transferência."""
 
 from contextlib import contextmanager
-from ctypes import WinDLL, WinError, c_size_t, memmove, wintypes
+from ctypes import wstring_at, WinDLL, WinError, c_size_t, memmove, wintypes
 from pathlib import Path
 import subprocess
 from tempfile import NamedTemporaryFile
@@ -51,6 +51,24 @@ def reading_text(page, include_links=False):
         lines.extend(["", "Referências"])
         lines.extend(f"[{index}] {url}" for index, url in enumerate(links, 1))
     return "\r\n".join([*lines, ""])
+
+
+def clipboard_text():
+    _user.GetClipboardData.argtypes = (wintypes.UINT,)
+    _user.GetClipboardData.restype = wintypes.HANDLE
+    if not _user.OpenClipboard(None):
+        return ""
+    try:
+        handle = _user.GetClipboardData(_CF_UNICODETEXT)
+        address = handle and _kernel.GlobalLock(handle)
+        if not address:
+            return ""
+        try:
+            return wstring_at(address)
+        finally:
+            _kernel.GlobalUnlock(handle)
+    finally:
+        _user.CloseClipboard()
 
 
 def copy_to_clipboard(text):

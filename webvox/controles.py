@@ -4,6 +4,8 @@ from functools import partial
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from transporte import BrowserError
+
 
 DEFAULT_SEARCH = "https://html.duckduckgo.com/html/?kl=br-pt"
 GOOGLE_HOSTS = {"google.com", "www.google.com", "google.com.br", "www.google.com.br"}
@@ -12,11 +14,13 @@ INLINE_INPUTS = frozenset({"text", "search", "url", "email", "tel", "password", 
 
 
 def inline_input(item):
-    return (item["kind"] == "edit" and (item.get("inputType") in INLINE_INPUTS or item.get("inlineSearch"))
-            and not item.get("disabled") and not item.get("readOnly"))
+    single = item.get("inputType") in INLINE_INPUTS or item.get("inlineSearch") or item.get("multiline") is False
+    return item["kind"] == "edit" and single and not item.get("disabled") and not item.get("readOnly")
 
 
 def multiline_input(item):
+    if item.get("inputType") == "contenteditable":
+        return item.get("multiline", True)
     return item.get("inputType") == "textarea" and not item.get("inlineSearch")
 
 
@@ -125,25 +129,32 @@ class ControlActions:
             self.ui.write("Selecione um elo ou quadro para abrir fora do Webvox.")
 
     def _edit(self, item):
-        input_type = item["inputType"]
-        if input_type == "password":
-            value = self.ui.password()
-            if not value:
-                return False
-        elif multiline_input(item):
-            self.presentation.notice("textarea_edit", f"{item['text']}. Pode editar. Escape conclui.")
-            value = self.ui.edit_textarea(item["value"], self._line_removed)
-            if value == item["value"]:
-                return False
-        else:
-            value = self.ui.edit(f"{item['text']}. Enter confirma e Escape cancela.", item["value"], navigate=True)
-            if value is None:
-                return False
-        self.browser.edit(item, value)
-        if input_type == "password":
-            self.ui.write("Senha preenchida.")
-        else:
-            self.ui.write("Campo atualizado.")
+        secret = item["inputType"] == "password"
+        removed = self._line_removed if multiline_input(item) else None
+        initial = "" if secret else item["value"]
+        rich = removed is not None and item["inputType"] == "contenteditable"
+        options = {"insert_lines": True} if rich else {}
+        value = self.ui.edit_field(initial, item.get("maxLength"), secret=secret, line_removed=removed, **options)
+        if value is None or (not secret and value == initial):
+            return False
+        try:
+            self.browser.edit(item, value)
+        except BrowserError as error:
+            if error.code != "stale element reference" or item["inputType"] != "contenteditable":
+                raise
+            # Alguns editores são recriados depois de carregar os scripts da página.
+            page = self.browser.snapshot()
+            matches = [other for other in page["items"] if other["kind"] == "edit"
+                       and other.get("inputType") == item["inputType"]
+                       and other.get("multiline") == item.get("multiline")
+                       and other["key"] == item["key"] and other["value"] == initial
+                       and not other.get("readOnly") and not other.get("disabled")]
+            if page["document"] != item["document"] or len(matches) != 1:
+                raise
+            self.browser.edit(matches[0], value)
+        self.ui.trace("field_updated")
+        if rich:
+            self.presentation.notice("ok", "OK.", interruptible=True)
         return True
 
     def _line_removed(self):

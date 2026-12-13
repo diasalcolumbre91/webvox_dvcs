@@ -46,11 +46,12 @@ class ReadingWindow:
         self.refresh_after_keys = 0
         self.refresh_deadline = None
         self.next_loading_click = 0
+        self.menu_pending = False
 
     def run(self, address):
         if address:
             self.set_reading_mode(self.attempt(lambda: self.commands.open(address)))
-        if not self.commands.reading and self.session.navigation is None:
+        if not self.commands.reading and self.session.navigation is None and not self.menu_pending:
             self.commands.menu()
         pending_authentication = getattr(self.session.browser, "authentication_pending", lambda: False)
         while True:
@@ -59,8 +60,14 @@ class ReadingWindow:
                 self.ui.stop_speech()
                 self.attempt(lambda: self.authenticate(self.session.browser))
                 continue
-            if self.session.loading_link() is True and self.session.navigation_ready():
+            if self.session.loading_input() is True and self.session.navigation_ready():
                 self.finish_navigation()
+                continue
+            if (self.menu_pending and self.commands.returning_to_catalog() is True
+                    and self.session.downloading() is not True):
+                # Mesmo uma segunda tecla já enfileirada pertence ao índice, não ao menu principal.
+                self.menu_pending = False
+                self.set_reading_mode(self.attempt(self.commands.open_bookmarks))
                 continue
             self.ui.navigation_keys = self.commands.reading
             key = self.ui.key(blocking=False)
@@ -88,6 +95,12 @@ class ReadingWindow:
                 self.finish_navigation()
             elif self.ui.speak_navigation_text(now) is True:
                 continue
+            elif self.files and self.session.download is not None and self.session.download.finished is True:
+                self.session.download = None
+                self.files.poll()
+            elif self.menu_pending and self.session.downloading() is not True and not self.ui.speaking():
+                self.menu_pending = False
+                self.commands.menu()
             elif self.refresh_due(now):
                 self.attempt(self.refresh)
             elif self.continuous and now >= self.next_line and not self.ui.speaking():
@@ -97,9 +110,14 @@ class ReadingWindow:
                 self.continuous = self.commands.move(1, continuous=True)
                 self.next_line = self.ui.deadline()
             else:
-                if now >= self.next_loading_click and self.session.loading_page() is True:
-                    self.presentation.loading_click()
-                    self.next_loading_click = now + 0.35
+                if self.session.loading_page() is True:
+                    transfer = self.session.transfer()
+                    if transfer is not None:
+                        if transfer.click_due(now):
+                            self.presentation.loading_click(True)
+                    elif now >= self.next_loading_click:
+                        self.presentation.loading_click()
+                        self.next_loading_click = now + 0.35
                 if self.batch:
                     self.batch.poll()
                 if self.files:
@@ -112,6 +130,8 @@ class ReadingWindow:
         self.presentation.notice("exit", "Acesso à Web terminado.")
 
     def set_reading_mode(self, result):
+        # Aguarde a resposta da opção anterior. Outra tecla substitui os avisos pendentes.
+        self.menu_pending = not self.commands.reading and self.session.navigation is None
         self.continuous = result == "continuous"
         self.next_line = self.ui.deadline()
         if result == "loading":
@@ -137,7 +157,7 @@ class ReadingWindow:
         return now >= self.refresh_deadline
 
     def refresh(self):
-        self.next_refresh = time.monotonic() + REFRESH_INTERVAL
+        self.next_refresh = time.monotonic() + (0.15 if self.session.downloading() is True else REFRESH_INTERVAL)
         self.refresh_deadline = None
         before = self.session.cursor.page
         if self.session.observe() is True and (result := self.commands.open_verification_when_ready()) is not None:
@@ -154,6 +174,8 @@ class ReadingWindow:
         try:
             return command()
         except BrowserError as error:
+            # Não avance por Enter ou seta se o navegador rejeitou o valor do campo.
+            self.ui.pending_key = None
             if error.code in BROWSER_PROMPTS:
                 browser = self.session.browser
                 try:

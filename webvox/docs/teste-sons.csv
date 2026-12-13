@@ -1,4 +1,4 @@
-arquivo,sha256,igual_ao_zip,decodificado_ffmpeg,erro_ffmpeg,reproduzido_winmm,segundos
+arquivo,sha256,igual_a_origem,decodificado_ffmpeg,erro_ffmpeg,reproduzido_winmm,segundos
 som/Somtags/Blimblom.wav,563a61ddf4a940f650c6a63a7c74ead80e0629a147aee8dea01987a4b7004e6a,True,True,,True,1.789
 som/Somtags/Boing.wav,fc0ca6bee9e0c10432cefd87c673cc8dc1cf9ef520a275ce7c7b11fee45cb0e6,True,True,,True,0.799
 som/Somtags/Buic.wav,875fbbaab3d3e653a0e96716fc6a4cc7e77775fc41d40f3a9c2c314a07adb171,True,True,,True,0.172
@@ -7,6 +7,9 @@ som/Somtags/Carro.wav,c1cbc104f1f9e2c8996e2f920e7e95c6dcf5520b9db76dd0cc90a99d81
 som/Somtags/Chicote.wav,f748469a6dc64c51ac2962e7058b54cbd90129fb4e993eb0df54047ee65d2b0f,True,True,,True,0.249
 som/Somtags/Click.wav,d34b9b87540a2630c75356a9a266167f0c978a4e3625f45e484c6b5e3c20eebe,True,True,,True,0.095
 som/Somtags/Cliclik.wav,9b0ef79df6b6fceca0acf4d544b3b3a214909e0f3a87e64135bc48d85dffebf5,True,True,,True,0.560
+som/Somtags/controles/boxchecked.wav,9da1896c47ad2075da39782516be919f3eea05629fd91a7af2dbb8ea149ada5f,True,True,,True,0.331
+som/Somtags/controles/boxunchecked.wav,d88b572b3e2d745bdc645133cc00265b49dd1895ba9909e25ab60606f5f8856d,True,True,,True,0.324
+som/Somtags/controles/button.wav,8cfda6400ea10e086d3c9e2220175fe9b8ccecd651c598a289e5fb96de8afbce,True,True,,True,0.142
 som/Somtags/Detalhe/$b.wav,3f4228b08cbd51414b44a00ff7f312ca2a38b1b32000949fe661848910e0edd8,True,True,,True,1.348
 som/Somtags/Detalhe/$center.wav,1a4d92b99154046424c847f442b9e1e736e6bcc054eeb0cf1c7dc610c7a458ce,True,True,,True,1.733
 som/Somtags/Detalhe/$form.wav,6505dbf2a958bcd84ab17532071636e7972aa9f162e2936634ad4913d12d9c1b,True,True,,True,1.038

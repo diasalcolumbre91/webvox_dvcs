@@ -1,7 +1,7 @@
 """Comandos de navegação e interação de uma sessão Chrome."""
 
 from base64 import b64decode
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 import os
 from pathlib import Path
 import re
@@ -11,11 +11,23 @@ from time import monotonic, sleep
 from urllib.parse import quote, urldefrag, urlsplit
 
 from autenticacao_chrome import AUTHENTICATION_TIMEOUT, ChromeAuthentication
+from carregamento import ChromeTransfer
 from respostas_chrome import ChromeResponses, stop_chrome_loading
 from transporte import BrowserError, WebDriverProcess
 
 
 ELEMENT_KEY = "element-6066-11e4-a52e-4f735466cecf"
+# O Chromium edita a seleção sem disparar teclas Enter que podem enviar o formulário.
+WRITE_RICH_TEXT = """
+    node.focus();
+    if (!node.isContentEditable || !node.isConnected) return false;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return document.execCommand("insertText", false, value);
+"""
 FORMATTED_INPUTS = frozenset({"date", "time", "datetime-local", "month", "week", "color", "range"})
 CHROME_START_ARGS = ("--no-first-run", "--no-default-browser-check")
 DOCUMENT_REFERENCE = re.compile(r"f\.([A-F0-9]+)\.d\.([A-F0-9]+)\.e\.[0-9]+")
@@ -126,7 +138,7 @@ class Browser:
             self.cdp("Browser.setWindowBounds", windowId=window["windowId"], bounds={"windowState": "normal"})
         self.cdp("Page.bringToFront")
 
-    def navigate(self, address):
+    def navigate(self, address, *, transfer=None):
         try:
             parts = urlsplit(address)
         except ValueError as error:
@@ -135,10 +147,22 @@ class Browser:
             raise BrowserError("Digite um endereço HTTP ou HTTPS, ou um endereço file://.")
         self.focus_frames(())
         try:
-            self.command("POST", "/url", {"url": address})
+            with self.monitor_transfer(transfer):
+                self.command("POST", "/url", {"url": address})
         except BrowserError as error:
             if error.code != "timeout" or not self.has_committed_document(address):
                 raise
+
+    @contextmanager
+    def monitor_transfer(self, transfer):
+        monitor = self.challenger if transfer else None
+        if monitor:
+            monitor.transfer = ChromeTransfer(self.tab, transfer)
+        try:
+            yield
+        finally:
+            if monitor:
+                monitor.transfer = None
 
     def has_committed_document(self, requested):
         # Um script ou quadro lento pode exceder o tempo do navegador depois da chegada do documento principal.
@@ -219,6 +243,9 @@ class Browser:
 
     def cdp(self, command, **parameters):
         return self.command("POST", "/goog/cdp/execute", {"cmd": command, "params": parameters})
+
+    def cancel_download(self, guid):
+        self.cdp("Browser.cancelDownload", guid=guid)
 
     def stop_loading(self):
         address = self.capabilities.get("goog:chromeOptions", {}).get("debuggerAddress", "")
@@ -339,7 +366,11 @@ class Browser:
             "if (!reset) return null; delete state.reset; reset.controller.abort(); "
             "return reset.event && !reset.event.defaultPrevented ? reset.node : null;")
 
-    def activate_link(self, item):
+    def activate_link(self, item, *, transfer=None):
+        with self.monitor_transfer(transfer):
+            return self._activate_link(item)
+
+    def _activate_link(self, item):
         before = self.command("GET", "/window/handles")
         address = self.execute("return location.href")
         try:
@@ -412,6 +443,10 @@ class Browser:
             "return field?.validationMessage ?? null;", item["node"], item["document"])
 
     def edit(self, item, value):
+        if item.get("inputType") == "contenteditable":
+            if not self.execute("const [node, value] = arguments;" + WRITE_RICH_TEXT, self.element(item), value):
+                raise BrowserError("O navegador não conseguiu atualizar a área de edição.")
+            return
         if item.get("inputType") in FORMATTED_INPUTS:
             if not self.execute(
                 "const [field, value] = arguments; const previous = field.value; field.value = value; "
@@ -428,7 +463,9 @@ class Browser:
         if not is_file:
             # Selecionar pelo teclado preserva os eventos de digitação e limpeza.
             self.command("POST", endpoint + "/value", {"text": "\ue009a\ue000\ue003"})
-        if value:
+        if not is_file and (len(value) > 255 or not value.isascii() and any(ord(c) > 0xffff for c in value)):
+            self.cdp("Input.insertText", text=value)
+        elif value:
             self.command("POST", endpoint + "/value", {"text": value})
         if not is_file:
             self.command("POST", endpoint + "/value", {"text": "\ue004"})

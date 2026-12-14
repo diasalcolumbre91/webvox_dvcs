@@ -8,7 +8,7 @@ from time import monotonic, sleep
 from urllib.parse import urlsplit
 
 from canal_webview2 import WebViewConnection, WebViewProcess
-from driver import FORMATTED_INPUTS, WRITE_RICH_TEXT
+from driver import FORMATTED_INPUTS, WATCH_VALIDATION, WRITE_RICH_TEXT
 from transporte import BrowserError
 
 
@@ -30,6 +30,39 @@ _FRAME_INDEX = """
         if (window.frames[index] === child) return index;
     }
     return null;
+"""
+_WRITE_TEXT = """
+    const [value, expectedType, oneTimeCode] = params;
+    const editable = () => node.isConnected && node.type === expectedType &&
+        (!oneTimeCode || node.matches('input[autocomplete~="one-time-code" i]')) &&
+        !node.readOnly && !node.matches(':disabled, [aria-disabled=true], [aria-readonly=true]');
+    if (!editable() || (node.maxLength >= 0 && value.length > node.maxLength)) return false;
+
+    // Escrever em .value também altera o valor de referência de campos controlados.
+    // Edite a seleção pelo Chromium, no mesmo comando que confere o destino da senha.
+    const root = node.getRootNode();
+    node.focus();
+    if (root.activeElement !== node || !editable()) return false;
+    try {
+        node.select();
+        if (root.activeElement !== node || !editable()) return false;
+        if (!document.execCommand(value ? 'insertText' : 'delete', false, value)) return false;
+    } finally {
+        if (root.activeElement === node) node.blur();
+    }
+    if (!node.isConnected) return true;
+    if (expectedType === 'password' || oneTimeCode) return node.value === value;
+    return !value || !!node.value;
+"""
+
+_CLICK_SUBMIT = WATCH_VALIDATION + """
+    // O site pode processar ou cancelar o envio no próprio clique. Nunca envie duas vezes.
+    try {
+        node.click();
+    } finally {
+        validation.controller.abort();
+    }
+    return validation.message;
 """
 
 
@@ -356,26 +389,31 @@ class WebViewBrowser:
         )
 
     def edit(self, item, value):
-        if item.get("inputType") == "file":
+        input_type = item.get("inputType")
+        if input_type == "file":
             return self._select_file(item, value)
-        if item.get("inputType") == "contenteditable":
+        if input_type == "contenteditable":
             if not self._operate(item, "const [value] = params;" + WRITE_RICH_TEXT, value):
                 raise BrowserError("O navegador não conseguiu atualizar a área de edição.")
+            return
+        if input_type not in FORMATTED_INPUTS:
+            if not self._operate(item, _WRITE_TEXT, value, input_type, item.get("oneTimeCode", False)):
+                raise BrowserError("O navegador não conseguiu preencher o campo. Confira o controle e tente novamente.")
             return
         updated = self._operate(
             item,
             """
-            const [value, exact] = params;
+            const [value] = params;
             const previous = node.value;
             node.value = value;
-            if (exact && node.value !== value) {
+            if (node.value !== value) {
                 node.value = previous;
                 return false;
             }
             for (const type of ['input', 'change']) node.dispatchEvent(new Event(type, {bubbles: true}));
             return true;
             """,
-            value, item.get("inputType") in FORMATTED_INPUTS,
+            value,
         )
         if updated is not True:
             raise BrowserError("Informe o valor no formato aceito pelo campo, como o valor atual.")
@@ -389,21 +427,7 @@ class WebViewBrowser:
 
     def submit(self, item):
         before = self.driver.request("state", **self._frame_options())
-        error = self._operate(
-            item,
-            """
-            const form = node.form;
-            if (!form) {
-                node.click();
-                return null;
-            }
-            HTMLFormElement.prototype.requestSubmit.call(form, node);
-            if (form.noValidate || node.formNoValidate) return null;
-            const field = Array.from(form.elements).find(item => item.willValidate && !item.validity.valid);
-            return field?.validationMessage ?? null;
-            """,
-            follow_new_window=True,
-        )
+        error = self._operate(item, _CLICK_SUBMIT, follow_new_window=True)
         if not error:
             self._wait_for_action(before)
         return error

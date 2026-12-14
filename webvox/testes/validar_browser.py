@@ -23,6 +23,8 @@ from leitura import CONTROLS
 from preferencias import proxy_capability
 from sessao import ReadingSession
 from validar_executavel import EMBEDDED_SOURCE, search_provider
+from dados_login import CODE, PASSWORD
+from validar_login import exercise_form
 
 
 class FixtureHandler(SimpleHTTPRequestHandler):
@@ -322,6 +324,32 @@ class BrowserIntegration(unittest.TestCase):
         self.assertNotEqual(first["version"], updated["version"])
         self.assertTrue(any("Trecho editado." in entry["text"] for entry in updated["items"]))
         self.assertIsNone(self.browser.snapshot(since=updated["version"]))
+
+    def test_controlled_login_and_canceled_click(self):
+        exercise_form(self.browser, self.origin("login.html"))
+
+    def test_unavailable_login_button_releases_validation_listener(self):
+        self.browser.navigate(self.origin("login.html"))
+        login = next(i for i in self.browser.snapshot()["items"] if i.get("loginButton"))
+        self.browser.execute("document.querySelector('#entrar').hidden = true")
+        with self.assertRaises(BrowserError):
+            self.browser.submit(login)
+        self.assertTrue(self.browser.execute("return !window[Symbol.for('webvox.reader')].validation && !envios"))
+
+    def test_secret_field_changes_before_typing_or_during_clear(self):
+        self.browser.navigate(self.origin("confirmacao.html"))
+        self.browser.execute("document.querySelector('#etapa').hidden = false")
+        secret, code = [i for i in self.browser.snapshot()["items"] if i["kind"] == "edit"]
+        self.browser.execute("document.querySelector('input[type=password]').type = 'text'")
+        with self.assertRaisesRegex(BrowserError, "campo protegido"):
+            self.browser.edit(secret, PASSWORD)
+        self.browser.execute("""
+            const code = document.querySelector('input[autocomplete]');
+            code.oninput = () => { if (!code.value) code.removeAttribute('autocomplete'); };
+        """)
+        with self.assertRaisesRegex(BrowserError, "campo protegido"):
+            self.browser.edit(code, CODE)
+        self.assertTrue(self.browser.execute("return Array.from(document.querySelectorAll('input')).every(n => !n.value)"))
 
     def test_native_submit_preserves_required_field_and_javascript(self):
         session = ReadingSession(self.browser, lambda *_args, **_kwargs: None)

@@ -193,6 +193,8 @@ class ReadingWindow:
             self.set_reading_mode(None)
             if not self.commands.report_http_error() and self.commands.reading:
                 self.set_reading_mode(self.commands.resume())
+        elif updated is True and not self.continuous:
+            self.commands.announce_form_response()
 
     def attempt(self, command):
         self.ui.navigation_keys = False

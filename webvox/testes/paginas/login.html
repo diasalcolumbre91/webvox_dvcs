@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Acesso de teste</title>
+<form id="acesso" method="post">
+  <input name="email" autocomplete="username webauthn" aria-label="E-mail" required>
+  <span>E-mail</span>
+  <input name="senha" autocomplete="current-password" aria-label="Senha" type="password" required>
+  <span>Senha</span>
+  <div role="button" tabindex="0" id="mostrar" hidden>Mostrar senha</div>
+  <div role="button" tabindex="0" id="entrar">Entrar</div>
+  <input type="submit" hidden>
+  <p id="resultado">Ainda sem envio</p>
+</form>
+<form id="nativo">
+  <input name="conta" type="email" aria-label="Conta" required>
+  <button id="enviar">Confirmar</button>
+</form>
+<button type="button" id="outro">Entrar</button>
+<script>
+// Como em um campo controlado, atribuir .value atualiza também a última
+// leitura. Só a edição observada pelo site muda os dados usados no envio.
+const acesso = document.querySelector("#acesso");
+const mostrar = document.querySelector("#mostrar");
+const resultado = document.querySelector("#resultado");
+const dados = {email: "", senha: ""};
+const eventos = [];
+const {get, set} = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+for (const campo of [acesso.elements.email, acesso.elements.senha]) {
+    let anterior = campo.value;
+    Object.defineProperty(campo, "value", {
+        configurable: true, get,
+        set(valor) { anterior = valor; set.call(this, valor); },
+    });
+    campo.oninput = () => {
+        if (anterior !== campo.value) {
+            dados[campo.name] = anterior = campo.value;
+            mostrar.hidden = !dados.senha;
+        }
+    };
+    campo.onchange = () => {
+        for (const nome of Object.keys(dados)) acesso.elements[nome].value = dados[nome];
+    };
+}
+for (const tipo of ["input", "change"]) {
+    acesso.addEventListener(tipo, e => eventos.push([e.target.name, e.type, e.isTrusted]));
+}
+let envios = 0;
+mostrar.onclick = () => resultado.textContent = "Controle indevido";
+acesso.onsubmit = e => { e.preventDefault(); resultado.textContent = "Envio indevido"; };
+document.querySelector("#entrar").onclick = () => {
+    const ok = dados.email && dados.senha &&
+        dados.email === acesso.elements.email.value && dados.senha === acesso.elements.senha.value;
+    envios++;
+    resultado.textContent = ok && envios === 1 ? "Acesso confirmado" : "Falha nos dados ou no envio";
+    if (ok && location.pathname === "/login-controlado") acesso.submit();
+};
+const nativo = document.querySelector("#nativo");
+const fluxo = [];
+document.querySelector("#enviar").onclick = () => fluxo.push("clique");
+nativo.onsubmit = e => { e.preventDefault(); fluxo.push(e.submitter.id); };
+</script>
+</html>

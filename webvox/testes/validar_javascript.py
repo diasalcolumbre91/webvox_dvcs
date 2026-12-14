@@ -46,6 +46,32 @@ def profile(filename):
         snapshot = browser.execute(source + "\n//# sourceURL=webvox-reader.js")
         if filename == "semantica.html":
             verify_semantics(snapshot)
+        if filename == "login.html":
+            assert [i["htmlId"] for i in snapshot["items"] if i.get("loginButton")] == ["entrar"]
+            browser.execute("""
+                document.body.innerHTML = '<div role="form"><input autocomplete="username webauthn">'
+                    + '<input type="button" value="Sign in"><button type="button">Acessar</button>'
+                    + '<button type="button">Mostrar senha</button></div><div role="button">Entrar</div>'
+                    + '<form><input type="password"><button>Entrar</button><input type="submit" value="Log in">'
+                    + '<button type="reset">Entrar</button></form>';
+            """)
+            changed = browser.execute(source + "\n//# sourceURL=webvox-reader.js")
+            assert [i["text"] for i in changed["items"] if i.get("loginButton")] == [
+                "Sign in", "Acessar", "Entrar", "Log in"]
+        if filename == "confirmacao.html":
+            assert snapshot["formAlerts"] == ["Aviso anterior"]
+            browser.execute("""
+                document.querySelector('#etapa').hidden = false;
+                document.querySelector('#aviso').innerHTML =
+                    '<span aria-hidden="true">Oculto</span>Confirme o acesso.<input value="fora">';
+                document.querySelector('#resultado').textContent = 'Segundo aviso';
+                document.body.insertAdjacentHTML('beforeend', '<span role="alert" aria-live="off">Silencioso</span>');
+            """)
+            changed = browser.execute(source + "\n//# sourceURL=webvox-reader.js")
+            assert changed["formAlerts"] == ["Aviso anterior", "Confirme o acesso.", "Segundo aviso"]
+            assert "{{anterior}}" not in str(changed)
+            assert [i["text"] for i in changed["items"] if i.get("loginButton")] == ["Entrar", "Continuar"]
+            assert [i["text"] for i in changed["items"] if i.get("oneTimeCode")] == ["Código de verificação"]
         if filename == "editores.html":
             fields = [i for i in snapshot["items"] if i["kind"] == "edit"]
             assert [i["text"] for i in fields] == ["Mensagem", "Notas", "Rascunho"]
@@ -179,7 +205,8 @@ def profile_media():
 
 
 def main():
-    fixtures = ("inicio.html", "dinamica.html", "semantica.html", "editores.html", "sem-titulo.html", "quadros.html")
+    fixtures = ("inicio.html", "dinamica.html", "semantica.html", "editores.html", "sem-titulo.html", "quadros.html",
+                "login.html", "confirmacao.html")
     with ThreadPoolExecutor(max_workers=len(fixtures)) as executor:
         functions = [script for scripts in executor.map(profile, fixtures) for script in scripts]
     path = ROOT / "pesquisa" / "cobertura-v8.json"

@@ -1,6 +1,6 @@
 """Texto e sons associados ao item selecionado."""
 
-from controles import inline_input, multiline_input
+from controles import inline_input, multiline_input, secret_input
 from voz import AudioSettings
 
 
@@ -115,7 +115,7 @@ class Presentation:
                 self.interrupt_audio()
                 self.ui.stop_speech()
         tags = self.player.tags(item_tags, link_beep=link_beep)
-        if (mode in {"normal", "detalhado"} and inline_input(item) and item["inputType"] != "password"
+        if (mode in {"normal", "detalhado"} and inline_input(item) and not secret_input(item)
                 and not item.get("value") and not self.ui.waiting()):
             self.player.double_click("empty_field")
         if cue and not self.ui.waiting() and not self.player.notice(cue, interruptible=True):
@@ -150,7 +150,7 @@ class Presentation:
             if editable and mode == "detalhado":
                 label = "Campo de edição. Tecle Enter para editar." if multiline else "Campo de edição."
                 text = f"{text}. {label}" if text else label
-            if item.get("value") and item["inputType"] != "password":
+            if item.get("value") and not secret_input(item):
                 value = item["value"].rstrip(".") + "."
                 text = (text.rstrip(".") + ". " if text else "") + value
             if not text:

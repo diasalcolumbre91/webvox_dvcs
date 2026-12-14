@@ -4,6 +4,21 @@ Ambiente do ensaio. Windows 11 Pro, AMD Ryzen 9 7900X com 12 núcleos e 24 threa
 
 O manifesto do pacote opcional usa `158.0.8127.107`, publicado no canal estável do Chrome for Testing na consulta de 7 de dezembro de 2026. [Versões estáveis do Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json)
 
+## Login em formulários controlados por JavaScript
+
+Com o portátil em `dist/Webvox`, execute na pasta `webvox`. Aguarde o término de cada comando antes de iniciar outro ensaio de teclado ou áudio.
+
+```powershell
+pwsh -NoProfile -File testes/cobertura.ps1
+python -X utf8 testes/validar_login.py
+```
+
+O arquivo `testes/paginas/login.html` mantém o estado do formulário separado dos valores dos campos. O teste falha se a alteração direta de `value` fizer o site ignorar o evento de edição. Também confere a troca do e-mail, a limpeza da senha, a ausência da senha no mapa, o botão que só responde ao clique, o cancelamento pelo JavaScript e a validação de um campo obrigatório. No WebView2, o ensaio verifica o destino da senha após alterações do tipo, do foco e da disponibilidade do campo, inclusive em uma árvore de sombra.
+
+O segundo comando testa o executável em uma área de trabalho isolada. Usa dados fictícios, um servidor em loopback e perfis separados para Enter e S nos dois motores. O servidor aceita um e-mail com o sinal de mais e uma senha com símbolos e espaço final. Confere um POST por etapa, devolve um redirecionamento 303 e exige o cookie na página seguinte. O percurso com S passa por uma tela de espera e pede um código de teste com zero inicial. A janela precisa anunciar a página de destino. As verificações locais dispensam credenciais reais.
+
+Em `testes/paginas/confirmacao.html`, o servidor mantém o mesmo documento. Primeiro, o teste aciona Entrar com a senha vazia e exige a leitura da correção pedida pelo navegador. Depois de preencher o campo, exige a leitura de um alerta inserido 900 ms após o clique e de outro imediato, sem repetir o aviso antigo nem mover o cursor. Também confirma o sigilo do código de uso único tanto na primeira edição quanto ao voltar ao campo preenchido. O Webvox monitora `role="alert"` e `aria-live="assertive"` após o envio, até o primeiro aviso novo, uma nova tecla, a mudança de página ou o limite de 30 segundos.
+
 ## Página inicial, anúncio de versão e janela do WebView2
 
 Execute na pasta `webvox`, com o portátil em `dist/Webvox`.

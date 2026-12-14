@@ -31,6 +31,7 @@ const items = [];
 const positions = {};
 const quickPositions = {};
 const controls = [];
+const formAlerts = new Set();
 const accessKeys = {};
 const readingLines = [];
 const actionable = new Set(["link", "button", "edit", "select", "toggle", "frame"]);
@@ -52,6 +53,9 @@ const typeLabels = {
     textarea: "campo de texto multilinha", file: "arquivo",
 };
 const landmarkRoles = new Set(["banner", "complementary", "contentinfo", "main", "navigation", "search"]);
+const loginLabels = new Set(["entrar", "acessar", "fazer login", "iniciar sessão", "login", "log in", "sign in"]);
+const confirmationLabels = new Set(["confirmar", "continuar", "verificar", "confirm", "continue", "verify"]);
+const codeField = 'input[autocomplete~="one-time-code" i]';
 
 function markQuick(kind, index = items.length) {
     (quickPositions[kind] ??= new Set()).add(index);
@@ -137,6 +141,17 @@ function editorText(element) {
     return element.innerText === "\n" ? "" : element.innerText;
 }
 
+function loginButton(element, label) {
+    // O envio visível pode ser um botão ARIA, com o submit nativo oculto.
+    // Não transforme outros comandos, como Mostrar senha, em atalhos de envio.
+    const action = label.toLowerCase();
+    if (!loginLabels.has(action) && !confirmationLabels.has(action)) return false;
+    const form = element.form ?? element.closest('form, [role="form"]');
+    if (!form) return false;
+    if (confirmationLabels.has(action)) return !!form.querySelector(codeField);
+    return !!form.querySelector('input[type="password" i], input[autocomplete~="username" i], input[autocomplete~="current-password" i]');
+}
+
 function itemForControl(element, tag, role) {
     const disabled = element.matches(":disabled") || element.getAttribute("aria-disabled") === "true";
     const label = name(element);
@@ -172,23 +187,29 @@ function itemForControl(element, tag, role) {
         const buttons = ["button", "image", "reset", "submit"];
         const kind = toggles.includes(inputType) ? "toggle" :
             buttons.includes(inputType) ? "button" : "edit";
-        push(element, kind, label || element.name || typeLabels[inputType] || "Campo de texto", {
+        const oneTimeCode = kind === "edit" && element.matches(codeField);
+        const fallback = oneTimeCode ? "Código de verificação" : element.name || typeLabels[inputType] || "Campo de texto";
+        push(element, kind, label || fallback, {
             inputType, disabled, readOnly: element.readOnly,
+            ...(kind === "button" && inputType !== "reset" && loginButton(element, label) && {loginButton: true}),
+            ...(oneTimeCode && {oneTimeCode: true}),
             maxLength: element.maxLength >= 0 ? element.maxLength : null,
             inlineSearch: element.getAttribute("aria-multiline") !== "true" &&
                 (role === "searchbox" || (inputType === "textarea" &&
                     (role === "combobox" || element.closest('[role="search"]') !== null || element.name === "q" &&
                         /^(www\.)?google\.com(\.br)?$/u.test(location.hostname)))),
             checked: toggles.includes(inputType) && element.checked,
-            value: kind === "edit" && inputType !== "password" && inputType !== "file" ? element.value : "",
+            value: kind === "edit" && !oneTimeCode && inputType !== "password" && inputType !== "file" ? element.value : "",
         });
         return true;
     }
     if (tag === "BUTTON" || tag === "SUMMARY" || role === "button" ||
         role === "checkbox" || role === "radio" || role === "switch") {
         const toggle = ["checkbox", "radio", "switch"].includes(role);
+        const inputType = (tag === "BUTTON" ? element.type : role) || "button";
         push(element, toggle ? "toggle" : "button", label || "Botão", {
-            inputType: (tag === "BUTTON" ? element.type : role) || "button",
+            inputType,
+            ...(!toggle && tag !== "SUMMARY" && inputType !== "reset" && loginButton(element, label) && {loginButton: true}),
             checked: element.getAttribute("aria-checked") === "true", disabled,
         });
         return true;
@@ -237,7 +258,9 @@ function visit(node) {
         ["link", "button", "checkbox", "radio", "switch"].includes(role) ||
         (node.isContentEditable && !node.parentElement?.isContentEditable));
     const form = tag === "FORM" || role === "form";
-    const separates = form || heading || paragraph || annotation || control || blocks.has(tag) ||
+    const alert = role === "alert" && node.getAttribute("aria-live") !== "off" ||
+        node.getAttribute("aria-live") === "assertive";
+    const separates = form || alert || heading || paragraph || annotation || control || blocks.has(tag) ||
         ["block", "flex", "grid", "list-item", "table"].includes(style.display) ||
         ["BR", "FORM", "HR", "IFRAME", "FRAME"].includes(tag);
     const visible = style.visibility === "visible";
@@ -298,6 +321,12 @@ function visit(node) {
     for (const child of children) visit(child);
     if (separates) flush();
     if (visible && items.length > first) {
+        if (alert) {
+            // Use apenas texto já presente na leitura, sem valores de campos ou conteúdo oculto.
+            const notice = items.slice(first).filter(item => item.kind === "text" || item.kind === "heading")
+                .map(item => item.text).join(" ");
+            if (notice) formAlerts.add(notice);
+        }
         if (heading) {
             markQuick("heading", first);
             markQuick("heading" + level, first);
@@ -333,6 +362,7 @@ push(document.documentElement, "end", "Fim da página");
 const status = performance.getEntriesByType("navigation")[0]?.responseStatus;
 const page = {document: state.document, url: location.href, entry: window.navigation?.currentEntry?.key,
     title, items, status, mime: document.contentType, version: state.version, positions, controls, accessKeys, readingLines,
+    formAlerts: [...formAlerts],
     quickPositions: Object.fromEntries(Object.entries(quickPositions).map(([key, values]) => [key, [...values].sort((a, b) => a - b)])),
     top: window === window.top};
 

@@ -12,6 +12,7 @@ from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from transporte import BrowserError
+from dados_login import PASSWORD
 from arquivos_web import WebViewDownloads
 from sessao import ReadingSession
 from webview2 import WebViewBrowser, WebViewProcess
@@ -461,7 +462,7 @@ class BrowserTests(TestCase):
             self.browser.edit(test_input, "31-12-2026")
         self.driver.request.return_value = {"value": True}
         self.browser.edit(test_input, "2026-12-31")
-        self.assertIn('[8, "documento", "2026-12-31", true]', self.driver.request.call_args.kwargs["script"])
+        self.assertIn('[8, "documento", "2026-12-31"]', self.driver.request.call_args.kwargs["script"])
         self.browser.select(self.item)
         self.assertIn("node.selected", self.driver.request.call_args.kwargs["script"])
         self.driver.request.return_value = {"value": 25}
@@ -469,6 +470,26 @@ class BrowserTests(TestCase):
         self.driver.request.return_value = None
         with self.assertRaisesRegex(BrowserError, "elemento mudou"):
             self.browser.click(self.item)
+
+    def test_text_edit_confirms_target_and_does_not_retry_a_rejected_password(self):
+        self.driver.request.side_effect = [{"value": True}, {"value": False}, None]
+        self.browser.edit({**self.item, "inputType": "email"}, "user@example.invalid")
+        script = self.driver.request.call_args.kwargs["script"]
+        self.assertIn("insertText", script)
+        self.assertNotRegex(script, r"\bnode\.value\s*=(?!=)")
+        secret = {**self.item, "inputType": "password"}
+        with self.assertRaisesRegex(BrowserError, "preencher o campo") as failure:
+            self.browser.edit(secret, PASSWORD)
+        self.assertNotIn(PASSWORD, str(failure.exception))
+        with self.assertRaisesRegex(BrowserError, "elemento mudou"):
+            self.browser.edit(secret, "")
+
+    def test_login_click_waits_for_navigation_once(self):
+        self.driver.request.side_effect = [
+            {"navigationId": "1"}, {"value": None}, {"navigationId": "2", "ready": True},
+        ]
+        self.assertIsNone(self.browser.submit({**self.item, "loginButton": True}))
+        self.assertEqual(["state", "execute", "state"], [c.args[0] for c in self.driver.request.call_args_list[-3:]])
 
     def test_file_input_accepts_an_existing_absolute_path_and_sends_the_selected_field(self):
         field = {**self.item, "inputType": "file"}
@@ -492,7 +513,9 @@ class BrowserTests(TestCase):
         self.driver.request.side_effect = [initial, {"value": "Campo obrigatório."}, initial, {}, arrived]
         self.assertEqual("Campo obrigatório.", self.browser.submit(self.item))
         self.assertIsNone(self.browser.submit(self.item))
-        self.assertIn("requestSubmit", self.driver.request.call_args_list[-2].kwargs["script"])
+        script = self.driver.request.call_args_list[-2].kwargs["script"]
+        self.assertEqual(1, script.count("node.click()"))
+        self.assertNotIn("requestSubmit", script)
 
     def test_link_waits_for_document_and_matches_recreated_nodes(self):
         initial = {"navigationId": "1", "url": "https://example.test/"}

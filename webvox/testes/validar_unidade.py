@@ -34,6 +34,7 @@ import app
 from apresentacao import Presentation
 from carregamento import ChromeTransfer, PageTransfer, size_text
 from edicao import FieldBuffer
+from dados_login import CODE
 from testar_catalogo_grande import LargeCatalogTests
 from testar_margem import MarginTests
 from arquivos_web import ChromeDownloads, WebFile, WebFileActions, WebViewDownloads, file_name, media_type
@@ -571,6 +572,74 @@ class NavigationTests(unittest.TestCase):
         self.commands.dispatch(b"s")
         self.controls.activate.assert_not_called()
         self.presentation.announce.assert_called_with(ordinary, rapid=False)
+
+    def test_aria_login_stops_reading_and_activates_only_the_requested_button(self):
+        reveal = item("button", "Mostrar senha", inputType="button", loginButton=False)
+        login = item("button", "Entrar", inputType="button", htmlTag="DIV", loginButton=True)
+        self.browser.snapshot.return_value = page(item("title", "Acesso"), reveal, login)
+        self.session.apply(self.browser.snapshot.return_value)
+        self.commands.controls = ControlActions(self.browser, self.ui, self.presentation)
+        self.commands.reading = True
+        self.assertTrue(self.commands.move(1, continuous=True))
+        self.commands.dispatch(b"s")
+        self.browser.submit.assert_not_called()
+        self.browser.click.assert_not_called()
+        self.assertFalse(self.commands.move(1, continuous=True))
+        for key in (b"s", KEYS.ENTER):
+            self.commands.dispatch(key)
+            self.browser.submit.assert_called_once_with(login)
+            self.browser.submit.reset_mock()
+        self.browser.click.assert_not_called()
+        login["disabled"] = True
+        self.commands.dispatch(b"s")
+        self.browser.submit.assert_not_called()
+
+    def test_form_feedback_is_spoken_once_until_the_reader_moves_or_the_document_changes(self):
+        login = item("button", "Entrar", inputType="button", loginButton=True)
+        original = dict(page(login), formAlerts=["Aviso anterior"])
+        changed = dict(original, formAlerts=["Aviso anterior", "Confira o e-mail."])
+        self.session.apply(original)
+        self.commands.reading = True
+        self.commands.controls = ControlActions(self.browser, self.ui, self.presentation)
+        self.session.worker = worker = Mock()
+        window = ReadingWindow(self.ui, self.commands, self.presentation, self.session)
+
+        def submit(result=original, outcome=False):
+            self.session.apply(original)
+            worker.submit.return_value = future = Future()
+            self.assertEqual("loading", self.commands.dispatch(b"s"))
+            future.set_result((result, outcome))
+            self.commands.finish_navigation()
+
+        submit(changed)
+        self.ui.write_page.assert_called_once_with("Aviso da página. Confira o e-mail.")
+        self.assertFalse(self.commands.announce_form_response())
+        self.ui.write_page.reset_mock()
+        submit()
+        self.ui.write_page.assert_called_once_with("Botão acionado. Aguarde a resposta da página.")
+        self.session.observation = Future()
+        self.session.observation.set_result(changed)
+        window.refresh()
+        self.ui.write_page.assert_called_with("Aviso da página. Confira o e-mail.")
+        self.assertIs(login, self.session.cursor.current)
+        self.assertFalse(self.commands.announce_form_response())
+        code = item("edit", "Código", inputType="tel", oneTimeCode=True)
+        submit(dict(page(login, code), positions={"edit": [1]}))
+        self.ui.write_page.assert_called_with("Aviso da página. Novo campo de código de verificação.")
+        submit(outcome="Campo obrigatório.")
+        self.assertIsNone(self.commands.form_response)
+        self.ui.write.assert_called_with("O navegador pediu uma correção. Campo obrigatório.")
+        submit()
+        self.commands.dispatch(KEYS.ESQUERDA)
+        self.assertIsNone(self.commands.form_response)
+        submit()
+        with patch("comandos.monotonic", return_value=float("inf")):
+            self.assertFalse(self.commands.announce_form_response())
+        self.assertIsNone(self.commands.form_response)
+        submit()
+        self.session.apply(dict(changed, document="outro"))
+        self.assertFalse(self.commands.announce_form_response())
+        self.assertIsNone(self.commands.form_response)
 
     def test_checkbox_and_radio_keys_apply_to_editable_native_inputs(self):
         checkbox = item("toggle", "Avisos", htmlTag="INPUT", inputType="checkbox", checked=False)
@@ -1367,6 +1436,11 @@ class ControlAndAudioTests(unittest.TestCase):
         self.ui.edit_field.assert_called_with("", None, secret=True, line_removed=None)
         self.browser.edit.assert_called_once_with(password, "segredo")
         self.ui.write.assert_not_called()
+        code = item("edit", "Código", inputType="tel", oneTimeCode=True, maxLength=6, value="anterior")
+        self.ui.edit_field.return_value = CODE
+        self.assertTrue(self.actions.activate(code))
+        self.ui.edit_field.assert_called_with("", 6, secret=True, line_removed=None)
+        self.browser.edit.assert_called_with(code, CODE)
 
     def test_recreated_multiline_editor_must_match_document_label_and_value(self):
         original = item("edit", "Texto", inputType="contenteditable", value="um", document="doc")

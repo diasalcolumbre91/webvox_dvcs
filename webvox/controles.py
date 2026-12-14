@@ -19,6 +19,10 @@ def inline_input(item):
     return item["kind"] == "edit" and single and not item.get("disabled") and not item.get("readOnly")
 
 
+def secret_input(item):
+    return item.get("inputType") == "password" or item.get("oneTimeCode", False)
+
+
 def multiline_input(item):
     if item.get("inputType") == "contenteditable":
         return item.get("multiline", True)
@@ -26,7 +30,8 @@ def multiline_input(item):
 
 
 def submit_button(item):
-    return item["kind"] == "button" and item.get("inputType") in {"submit", "image"} and not item.get("disabled")
+    return (item["kind"] == "button" and not item.get("disabled")
+            and (item.get("inputType") in {"submit", "image"} or item.get("loginButton", False)))
 
 
 def form_button_action(item, url):
@@ -41,6 +46,13 @@ def form_button_action(item, url):
         if address.hostname in GOOGLE_HOSTS and address.path in {"/", "/search"}:
             return "submit"
     return None
+
+
+def form_notices(page):
+    """Respostas assíncronas ao envio, sem usar valores preenchidos na página."""
+    yield from page.get("formAlerts", ())
+    if any(page["items"][index].get("oneTimeCode") for index in page.get("positions", {}).get("edit", ())):
+        yield "Novo campo de código de verificação."
 
 
 def editable_form_toggle(item):
@@ -146,7 +158,7 @@ class ControlActions:
             self.ui.write("Selecione um elo ou quadro para abrir fora do Webvox.")
 
     def _edit(self, item, submit):
-        secret = item["inputType"] == "password"
+        secret = secret_input(item)
         removed = self._line_removed if multiline_input(item) else None
         initial = "" if secret else item["value"]
         rich = removed is not None and item["inputType"] == "contenteditable"

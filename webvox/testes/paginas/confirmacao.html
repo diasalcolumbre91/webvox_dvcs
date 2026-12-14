@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Acesso sem recarregar</title>
+<div role="alert">Aviso anterior</div>
+<form>
+  <input type="password" aria-label="Senha" required>
+  <div id="entrar" role="button" tabindex="0">Entrar</div>
+  <div id="aviso" role="alert"></div>
+  <div id="etapa" hidden>
+    <input name="email" autocomplete="one-time-code" maxlength="6" value="{{anterior}}">
+    <div id="continuar" role="button" tabindex="0">Continuar</div>
+    <span id="resultado" aria-live="assertive"></span>
+  </div>
+</form>
+<script>
+const aviso = document.querySelector("#aviso");
+const etapa = document.querySelector("#etapa");
+const resultado = document.querySelector("#resultado");
+let entradas = 0;
+document.querySelector("#entrar").onclick = () => {
+    if (!document.querySelector("form").reportValidity()) return;
+    entradas++;
+    setTimeout(() => {
+        aviso.innerHTML = '<span aria-hidden="true">Oculto</span>Confira sua caixa de entrada.';
+        etapa.hidden = false;
+    }, 900);
+};
+document.querySelector("#continuar").onclick = () => {
+    const correto = entradas === 1 && etapa.querySelector("input").value === "{{codigo}}";
+    resultado.textContent = correto ? "Código aceito." : "Erro de preenchimento.";
+};
+</script>
+</html>

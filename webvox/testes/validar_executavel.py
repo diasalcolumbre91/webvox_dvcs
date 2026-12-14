@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 import wave
 import winreg
 
+from dados_login import CODE, PASSWORD, PREVIOUS_CODE, USER as LOGIN_USER
 from desktop_gui import DesktopProcess, direct_children, isolated_desktop
 from empacotar import pe_i386
 from validar_teclado import Trace, check_spoken_repetition, exercise_field_navigation, exercise_repeat, expect_field_line
@@ -344,6 +345,23 @@ def search_provider():
                     while (performance.now() < end) {}
                 };
                 </script>"""
+            elif parts.path == "/login-controlado":
+                response = (ROOT / "testes/paginas/login.html").read_text(encoding="utf-8")
+            elif parts.path == "/confirmacao-dinamica":
+                response = (ROOT / "testes/paginas/confirmacao.html").read_text(encoding="utf-8")
+                response = response.replace("{{anterior}}", PREVIOUS_CODE).replace("{{codigo}}", CODE)
+            elif parts.path == "/aguarde-local":
+                response = """<title>Verificação de segurança</title><p>Aguarde a confirmação.</p>
+                <script>setTimeout(() => location.replace('/codigo-local'), 1200)</script>"""
+            elif parts.path == "/codigo-local":
+                response = """<title>Confirmação de teste</title><form method="post">
+                <input name="codigo" autocomplete="one-time-code" aria-label="Código de teste" maxlength="6" required>
+                <button>Confirmar</button></form>"""
+            elif parts.path == "/sessao-local":
+                if "acesso=confirmado" not in self.headers.get("Cookie", ""):
+                    self.send_error(403)
+                    return
+                response = "<title>Sessão confirmada</title><p>Acesso autorizado.</p>"
             elif parts.path == "/campos-ocupados":
                 response = """<!doctype html><title>Campos em sequência</title>
                 <input aria-label="Nome" id="nome"><input type="password" aria-label="Senha" id="senha">
@@ -512,6 +530,22 @@ Remover linha
         def do_POST(self):
             self.server.upload_methods.append("POST")
             length = int(self.headers.get("Content-Length", "0"))
+            if self.path in {"/login-controlado", "/login-controlado?etapas", "/codigo-local"} and 0 < length < 1024:
+                fields = parse_qs(self.rfile.read(length).decode("ascii"))
+                if self.path == "/codigo-local":
+                    valid = fields == {"codigo": [CODE]} and "acesso=pendente" in self.headers.get("Cookie", "")
+                else:
+                    valid = fields == {"email": [LOGIN_USER], "senha": [PASSWORD]}
+                if not valid:
+                    self.send_error(400)
+                    return
+                pending = self.path.endswith("?etapas")
+                state = "pendente" if pending else "confirmado"
+                self.send_response(303)
+                self.send_header("Location", "/aguarde-local" if pending else "/sessao-local")
+                self.send_header("Set-Cookie", f"acesso={state}; HttpOnly; SameSite=Lax; Path=/")
+                self.end_headers()
+                return
             if self.path != "/enviar-webview2" or not 0 < length < 1024 * 1024:
                 self.send_error(400)
                 return

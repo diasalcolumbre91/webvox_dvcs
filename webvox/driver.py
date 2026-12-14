@@ -12,6 +12,7 @@ from urllib.parse import quote, urldefrag, urlsplit
 
 from autenticacao_chrome import AUTHENTICATION_TIMEOUT, ChromeAuthentication
 from carregamento import ChromeTransfer
+from controles import secret_input
 from respostas_chrome import ChromeResponses, stop_chrome_loading
 from transporte import BrowserError, WebDriverProcess
 
@@ -28,6 +29,16 @@ WRITE_RICH_TEXT = """
     selection.addRange(range);
     return document.execCommand("insertText", false, value);
 """
+# O próprio clique pode cancelar o envio ou pedir a validação de outro formulário.
+# Só informe um erro que o navegador detectou durante a ação no formulário certo.
+WATCH_VALIDATION = """
+    const owner = element => element.form ?? element.closest('form, [role="form"]');
+    const form = owner(node);
+    const validation = {controller: new AbortController(), message: null};
+    node.getRootNode().addEventListener('invalid', event => {
+        if (form && owner(event.target) === form) validation.message ??= event.target.validationMessage || null;
+    }, {capture: true, signal: validation.controller.signal});
+"""
 FORMATTED_INPUTS = frozenset({"date", "time", "datetime-local", "month", "week", "color", "range"})
 CHROME_START_ARGS = ("--no-first-run", "--no-default-browser-check")
 DOCUMENT_REFERENCE = re.compile(r"f\.([A-F0-9]+)\.d\.([A-F0-9]+)\.e\.[0-9]+")
@@ -37,6 +48,10 @@ def chrome_document(element):
     # A referência do elemento no ChromeDriver contém os identificadores do quadro e do carregamento.
     match = DOCUMENT_REFERENCE.fullmatch((element or {}).get(ELEMENT_KEY, ""))
     return match.groups() if match else None
+
+
+def element_path(element):
+    return "/element/" + quote(element[ELEMENT_KEY], safe="")
 
 
 def chrome_binary(root, explicit=None, prefer_installed=False):
@@ -303,7 +318,7 @@ class Browser:
         return element
 
     def target(self, item):
-        return "/element/" + quote(self.element(item)[ELEMENT_KEY], safe="")
+        return element_path(self.element(item))
 
     def enter_frame(self, item):
         self.command("POST", "/frame", {"id": self.element(item)})
@@ -421,17 +436,31 @@ class Browser:
 
     def submit(self, item):
         before = self.command("GET", "/window/handles")
-        # Sugestões sobrepostas podem interceptar o clique no botão de busca.
-        self.command("POST", self.target(item) + "/value", {"text": "\ue007"})
-        if self.select_new_tab(before):
-            return None
-        return self.execute(
+        element = self.element(item)
+        endpoint = element_path(element)
+        self.execute(
+            "const node = arguments[0];" + WATCH_VALIDATION +
             "const state = window[Symbol.for('webvox.reader')]; "
-            "if (state?.document !== arguments[1]) return null; "
-            "const button = state.nodes.get(arguments[0]); const form = button?.form; "
-            "if (!form || form.noValidate || button.formNoValidate) return null; "
-            "const field = Array.from(form.elements).find(item => item.willValidate && !item.validity.valid); "
-            "return field?.validationMessage ?? null;", item["node"], item["document"])
+            "state.validation?.controller.abort(); state.validation = validation;", element)
+        try:
+            if item.get("loginButton") and item.get("inputType") == "button":
+                # Um botão ARIA pode responder somente ao clique.
+                self.command("POST", endpoint + "/click", {})
+            else:
+                # Sugestões sobrepostas podem interceptar o clique no botão de busca.
+                self.command("POST", endpoint + "/value", {"text": "\ue007"})
+        except BrowserError:
+            with suppress(BrowserError):
+                self._validation_result()
+            raise
+        message = self._validation_result()
+        return None if self.select_new_tab(before) else message
+
+    def _validation_result(self):
+        return self.execute(
+            "const state = window[Symbol.for('webvox.reader')]; const validation = state?.validation; "
+            "if (!validation) return null; delete state.validation; validation.controller.abort(); "
+            "return validation.message;")
 
     def edit(self, item, value):
         if item.get("inputType") == "contenteditable":
@@ -450,16 +479,31 @@ class Browser:
         is_file = item.get("inputType") == "file"
         if is_file and (not Path(value).is_absolute() or not Path(value).is_file()):
             raise BrowserError("Informe o caminho absoluto de um arquivo existente.")
+        if secret_input(item):
+            self._check_secret_field(item, focused=False)
         endpoint = self.target(item)
         if not is_file:
             # Selecionar pelo teclado preserva os eventos de digitação e limpeza.
             self.command("POST", endpoint + "/value", {"text": "\ue009a\ue000\ue003"})
+            if secret_input(item) and value:
+                # A página pode trocar o controle ou mover o foco ao limpar a seleção.
+                self._check_secret_field(item, focused=True)
         if not is_file and (len(value) > 255 or not value.isascii() and any(ord(c) > 0xffff for c in value)):
             self.cdp("Input.insertText", text=value)
         elif value:
             self.command("POST", endpoint + "/value", {"text": value})
         if not is_file:
             self.command("POST", endpoint + "/value", {"text": "\ue004"})
+
+    def _check_secret_field(self, item, *, focused):
+        if not self.execute(
+            """const [node, type, code, focused] = arguments;
+            return node.type === type && !node.readOnly && !node.matches(':disabled, [aria-disabled=true], [aria-readonly=true]') &&
+                (!code || node.matches('input[autocomplete~="one-time-code" i]')) &&
+                (!focused || node.getRootNode().activeElement === node);""",
+            self.element(item), item["inputType"], item.get("oneTimeCode", False), focused,
+        ):
+            raise BrowserError("O campo protegido mudou. Confira o controle antes de digitar novamente.")
 
     def select(self, choice):
         self.click(choice)

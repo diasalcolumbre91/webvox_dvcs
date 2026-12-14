@@ -2,13 +2,14 @@
 
 from functools import partial
 from pathlib import Path
+from time import monotonic
 from urllib.parse import urlsplit
 
 from apresentacao import MENU_OPTIONS
 from carregamento import PageTransfer
 from controles import (
     DEFAULT_SEARCH, GOOGLE_HOSTS, address_or_search, awaits_toggle_choice, editable_form_toggle, form_button_action,
-    inline_input, is_address, multiline_input, page_address,
+    form_notices, inline_input, is_address, multiline_input, page_address,
 )
 from leitura import CONTROLS
 from preferencias import reading_margin
@@ -60,6 +61,7 @@ class NavigationCommands:
         self.reading = False
         self.bookmarks.search_term = ui.dvcs.sintAmbiente("WEBVOX", "TEXTOBUSCADO").casefold()
         self.verification_request = None
+        self.form_response = None
         key = ui.dvcs
         self.global_keys = {
             b"q": self.quit, b"l": self.resume,
@@ -115,6 +117,8 @@ class NavigationCommands:
             self.page_keys.update({key: partial(media.request, *action) for key, action in MEDIA_KEYS.items()})
 
     def dispatch(self, key, *, from_popup=False):
+        # Uma nova tecla devolve ao usuário o controle da leitura.
+        self.form_response = None
         pressed = key
         if len(key) == 1:
             key = key.lower()
@@ -248,8 +252,23 @@ class NavigationCommands:
         else:
             return None
         if target and inline_input(target):
-            return target["key"], target["inputType"]
+            return target["key"], "one-time-code" if target.get("oneTimeCode") else target["inputType"]
         return None
+
+    def announce_form_response(self):
+        if self.form_response is None:
+            return False
+        origin, previous, deadline = self.form_response
+        page = self.cursor.page
+        if not self.reading or location(page) != origin or monotonic() >= deadline or self.ui.waiting():
+            self.form_response = None
+            return False
+        notice = next((text for text in form_notices(page) if text not in previous), None)
+        if not notice:
+            return False
+        self.form_response = None
+        self.ui.write_page("Aviso da página. " + notice)
+        return True
 
     def finish_navigation(self):
         request = self.session.navigation
@@ -259,11 +278,14 @@ class NavigationCommands:
         try:
             mode, navigated, outcome = self.session.finish_navigation()
         except BrowserError as error:
+            self.form_response = None
             if mode in {"edit", "select"}:
                 self.ui.discard_field_keys()
             if error.code not in BROWSER_PROMPTS and mode in {"read", "silent", "link", "verification"}:
                 self.presentation.notice("load_error", "Não foi possível abrir a página.", interruptible=True)
             raise
+        if navigated:
+            self.form_response = None
         if mode in {"edit", "select"}:
             self.controls.confirm_update(outcome)
             if navigated or self.cursor.current["key"] != request.origin.position[0]["key"]:
@@ -298,6 +320,7 @@ class NavigationCommands:
             if self.files.offer_page(self.cursor.page, self.session):
                 return
         if mode == "activate" and isinstance(outcome, str) and outcome:
+            self.form_response = None
             self.ui.write("O navegador pediu uma correção. " + outcome)
             return
         if mode == "read" or (mode in {"activate", "edit", "select", "link", "reset"}
@@ -305,6 +328,11 @@ class NavigationCommands:
             return self.resume()
         if mode == "reset" and self.reading:
             self.finish_reset(outcome)
+        if mode == "activate" and self.announce_form_response():
+            return
+        if mode == "activate" and self.form_response and self.cursor.current.get("loginButton"):
+            self.ui.write_page("Botão acionado. Aguarde a resposta da página.")
+            return
         if mode in {"activate", "link"} and self.reading:
             self.repeat()
 
@@ -615,6 +643,8 @@ class NavigationCommands:
         else:
             result = self.controls.activate(self.cursor.current, **options)
         if form_action == "submit" and result:
+            page = self.cursor.page
+            self.form_response = (location(page), frozenset(form_notices(page)), monotonic() + 30)
             self.presentation.notice("form_submitting", "Submetendo formulário.", interruptible=True)
         if result == "loading":
             if mode == "link":
@@ -626,7 +656,7 @@ class NavigationCommands:
                 if mode == "verification":
                     return self.present_verification_control()
                 return self.resume()
-            if item["kind"] != "edit":
+            if item["kind"] != "edit" and not self.announce_form_response():
                 self.repeat()
 
     def back(self):

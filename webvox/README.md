@@ -16,6 +16,16 @@ Abra **Webvox** no menu Iniciar ou **Webvox.exe** na pasta portátil. Após a gr
 
 Se o Google pedir verificação, pressione **Ctrl+Page Up** e **Enter** para abrir o quadro **reCAPTCHA**. O Webvox procura a caixa **Não sou um robô** e a anuncia. Pressione **Enter** para marcá-la. Se o Google abrir uma segunda etapa, use **V**, **Ctrl+Page Up** e **Enter**. Quando o quadro oferece um botão de áudio, o Webvox posiciona o cursor nele. Depois que o Google liberar os resultados, o Webvox retoma a leitura. [Ajuda da Pesquisa Google](https://support.google.com/websearch/answer/86640?hl=pt-BR) · [Opções de acessibilidade do reCAPTCHA](https://support.google.com/recaptcha/answer/6175971?hl=pt-BR)
 
+### Entrar no Facebook e em outros sites
+
+1. Abra o endereço por **T**. No Facebook, use **E** para chegar a “Email ou número de celular”. Digite o e-mail e confirme com **Enter**.
+2. Se ouvir o rótulo do campo anterior, use **E** para ir ao próximo campo. Aguarde o anúncio de **Senha**, digite a senha e confirme com **Enter**. Você também pode usar **Tab** ao terminar de digitar para ir ao próximo controle.
+3. Pressione **B** até ouvir **Entrar**. Alguns formulários oferecem **Mostrar senha** antes desse botão. Em **Entrar**, pressione **Enter** ou **S** uma vez e aguarde a resposta.
+
+O Webvox confirma cada campo separadamente. O envio ocorre no botão. Se o site mantiver a tela de acesso, o Webvox anuncia o primeiro alerta novo que a página sinalizar em até 30 segundos. A seleção permanece no mesmo item quando ele continua disponível. Pressionar outra tecla encerra a espera pelo aviso.
+
+Se o site pedir uma verificação adicional, siga as instruções da página. Para ler um quadro de verificação, selecione-o e pressione **Enter**. Use **V** para voltar. Para digitar um código recebido no celular, localize o campo com **E**, digite o código e confirme com **Enter**. Selecione o botão de confirmação e pressione **Enter**. Os campos identificados pelo site com `autocomplete="one-time-code"` usam a edição protegida, como as senhas.
+
 ### Se o navegador parar de responder
 
 - Se um script demorar durante a leitura, as setas continuam percorrendo o conteúdo já recebido. Durante a transferência de um elo, pressione **Escape** e confirme com **S** para voltar à origem.
@@ -60,7 +70,7 @@ Para usar o modo Chrome com o pacote padrão, instale o Chrome e um ChromeDriver
 | Direita ou Tab | Vá para o próximo elo ou controle. |
 | Enter | Abra um elo ou quadro, ative um controle ou edite um campo. |
 | Espaço ou Ctrl+F1 | Inicie ou pause a leitura contínua. |
-| S durante a leitura | Marque uma caixa, selecione uma opção, envie ou limpe um formulário no botão correspondente. Nos demais itens, repita a leitura. |
+| S durante a leitura | Marque uma caixa, selecione uma opção, envie ou limpe um formulário no botão correspondente. Também aciona botões de acesso reconhecidos, como Entrar em um formulário de senha. Nos demais itens, repita a leitura. |
 | N durante a leitura | Desmarque uma caixa de seleção ou deixe a opção exclusiva como está. |
 | F, E, B, H | Vá ao próximo formulário, campo editável, botão ou título. Com Shift, volte ao anterior. |
 | 1 a 6 | Vá ao próximo cabeçalho do nível correspondente. Com Shift, volte ao anterior do mesmo nível. |
@@ -121,7 +131,7 @@ Durante a edição, use os comandos abaixo. O cursor começa no fim da linha. Pa
 
 **F12** pede confirmação para abrir um endereço ou um documento local compatível sob o cursor. Use um caminho absoluto sem espaços. Programas e comandos ficam bloqueados. Em senhas, a revisão em voz alta, a cópia, o recorte, os tons e a abertura externa ficam desativados.
 
-Nos campos da página, **Ctrl+S** apaga do início da linha até a posição do cursor, mantendo o texto à direita. **Ctrl+D** apaga do cursor até o fim da linha. **Ctrl+Y** limpa o campo de linha única ou a linha atual da área de texto. Por exemplo, com o cursor entre “abc” e “def”, **Ctrl+S** deixa “def” e **Ctrl+D** deixa “abc”. Em senhas, o conteúdo anterior permanece oculto. Para apagá-lo, use **Ctrl+Y** e confirme.
+Nos campos da página, **Ctrl+S** apaga do início da linha até a posição do cursor, mantendo o texto à direita. **Ctrl+D** apaga do cursor até o fim da linha. **Ctrl+Y** limpa o campo de linha única ou a linha atual da área de texto. Por exemplo, com o cursor entre “abc” e “def”, **Ctrl+S** deixa “def” e **Ctrl+D** deixa “abc”. Em senhas e códigos de uso único identificados pelo site, o conteúdo anterior permanece oculto. Para apagá-lo, use **Ctrl+Y** e confirme.
 
 Durante a edição, **Home** e **End** levam ao início e ao fim da linha e tocam um bipe. As setas laterais soletram o caractere percorrido. Se você tentar passar do limite, ouvirá o bipe. Em uma linha vazia, as duas setas dão esse aviso na posição zero. Ao digitar ou apagar, o fim acompanha o tamanho do texto, inclusive os espaços finais.
 

@@ -6,3 +6,5 @@
 /button.wav
 /boxchecked.wav
 /boxunchecked.wav
+.env
+.env.*
